@@ -16,7 +16,7 @@ import {
   resync,
   setLocal,
   updateEvent,
-} from './calendarApi'
+} from './calendarMock'
 import { STORED_EVENTS, stressEvents, type StoredEvent } from './data'
 import { layoutDay } from './layout'
 import { DEMO_NOW, daysIn, rangeFor } from './time'

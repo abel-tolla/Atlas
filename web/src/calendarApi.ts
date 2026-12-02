@@ -1,33 +1,42 @@
-// The calendar's data layer. Today it is an in-memory mock; when the backend
-// exists, these functions become fetch calls and nothing else changes.
-// Changes last until the page reloads.
+// The calendar's data layer (#11). It reads and writes the real database
+// through /api/calendar, so what the calendar shows is what Canvas, Google
+// and the user's own events really are.
+//
+// With ?mock=empty, delayed, error, slow or stress in the address it uses
+// the in-memory demo in src/calendarMock.ts instead. That is how the states
+// that are hard to make with real data are shown (#72, #76).
+//
+// Times go over the wire as UTC. They become local ISO strings here,
+// because the browser is the only place that knows the time zone (F-37).
 
-import { addDays, format, parseISO, startOfDay } from 'date-fns'
-import { findConflicts, pairKey } from './conflicts'
+import * as mock from './calendarMock'
+import { findConflicts } from './conflicts'
 import {
-  OVERRIDES,
-  SEED_HISTORY,
   SOURCE_CALENDARS,
-  STORED_EVENTS,
-  sourceLabel,
-  stressEvents,
   type CalendarEvent,
-  type EventOverride,
+  type Category,
   type HistoryEntry,
   type HistoryKind,
   type Priority,
-  type StoredEvent,
+  type Source,
 } from './data'
-import { demoClock, toLocalIso, type DateRange } from './time'
+import type {
+  CalendarEventDto,
+  CalendarPayload,
+  HistoryDto,
+  LocalKey,
+} from './server/calendar'
+import { fromUtc, toUtc, type DateRange } from './time'
 
 export type { DateRange } from './time'
-
-/** delayed: a provider is down, so cached events show with a notice. */
-export type SyncStatus = 'ok' | 'delayed' | 'no-calendars'
+export type { SyncStatus } from './server/calendar'
+export { ReadOnlyError, mockMode, subscribe, getVersion, mergeOverride } from './calendarMock'
 
 export interface EventsResult {
   events: CalendarEvent[]
-  status: SyncStatus
+  status: 'ok' | 'delayed' | 'no-calendars'
+  /** Which connection is behind, for the "sync delayed" notice (#72). */
+  delayed?: { label: string; since: string | null }
 }
 
 export interface QueryOptions {
@@ -35,332 +44,223 @@ export interface QueryOptions {
   includeHidden?: boolean
 }
 
-type LocalFields = Omit<EventOverride, 'eventId'>
-
-interface Store {
-  events: StoredEvent[]
-  overrides: Map<string, EventOverride>
-  history: HistoryEntry[]
-  /** Pairs the user marked "both are fine". */
-  acknowledged: Set<string>
-}
-
-/**
- * Add ?mock=slow, ?mock=delayed, ?mock=empty, ?mock=error or ?mock=stress
- * to the URL to see the other states of the calendar.
- */
-export function mockMode() {
-  // Read once, when the page first loads, so the switch survives moving
-  // between pages and the calendar rewriting its own address.
-  if (typeof window === 'undefined') return null
-  initialMock ??= new URLSearchParams(window.location.search).get('mock') ?? ''
-  return initialMock || null
-}
-
-let initialMock: string | undefined
-
-function seed(): Store {
-  return {
-    events:
-      mockMode() === 'stress'
-        ? [...STORED_EVENTS, ...stressEvents()]
-        : [...STORED_EVENTS],
-    overrides: new Map(OVERRIDES.map((o) => [o.eventId, { ...o }])),
-    history: [...SEED_HISTORY],
-    acknowledged: new Set(),
-  }
-}
-
-let store = seed()
-
-// A tiny subscription so every view refreshes after a change.
-let version = 0
-const listeners = new Set<() => void>()
-
-export function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export const getVersion = () => version
-
-function commit() {
-  version += 1
-  listeners.forEach((listener) => listener())
-}
-
-/** Puts the mock data back as it started. For tests. */
-export function resetStore(events?: StoredEvent[]) {
-  store = seed()
-  if (events) store.events = [...events]
-  commit()
-}
-
-// Reads
-
-export function mergeOverride(
-  event: StoredEvent,
-  override?: EventOverride,
-): Omit<CalendarEvent, 'conflictsWith'> {
-  const { eventId: _, ...local } = override ?? { eventId: event.id }
-  return { ...event, ...local, readOnly: event.source !== 'atlas' }
-}
-
-function hiddenReasons() {
-  const reasons = new Map<string, string>()
-  for (const entry of store.history) {
-    if (entry.hid) reasons.set(entry.hid, entry.summary)
-  }
-  return reasons
-}
-
-/** Events that overlap the range, with overrides and conflicts, sorted by start. */
-export function queryEvents(
-  range: DateRange,
-  { includeHidden = false }: QueryOptions = {},
-): CalendarEvent[] {
-  const from = toLocalIso(range.start)
-  const to = toLocalIso(range.end)
-  const merged = store.events
-    .filter((e) => e.start < to && e.end > from)
-    .map((e) => mergeOverride(e, store.overrides.get(e.id)))
-  const conflicts = findConflicts(merged, store.acknowledged)
-  const reasons = hiddenReasons()
-  return merged
-    .filter((e) => includeHidden || !e.hidden)
-    .map((e) => ({
-      ...e,
-      conflictsWith: conflicts.get(e.id) ?? [],
-      hiddenReason: e.hidden ? reasons.get(e.id) : undefined,
-    }))
-    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
-}
-
-export const eventsOnDay = (day: Date, options?: QueryOptions) =>
-  queryEvents(
-    { start: startOfDay(day), end: addDays(startOfDay(day), 1) },
-    options,
-  )
-
-/** One event with everything merged, or undefined if it is gone. */
-export function getEvent(id: string): CalendarEvent | undefined {
-  const stored = store.events.find((e) => e.id === id)
-  if (!stored) return undefined
-  return queryEvents(
-    { start: parseISO(stored.start), end: parseISO(stored.end) },
-    { includeHidden: true },
-  ).find((e) => e.id === id)
-}
-
-export const historyFor = (id: string) =>
-  store.history.filter((entry) => entry.eventIds.includes(id))
-
-export const calendarName = (calendarId: string) =>
-  SOURCE_CALENDARS.find((c) => c.id === calendarId)?.name
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-export async function getEvents(
-  range: DateRange,
-  options?: QueryOptions,
-): Promise<EventsResult> {
-  const mode = mockMode()
-  await wait(mode === 'slow' ? 3000 : 250)
-  if (mode === 'error') throw new Error('The Atlas server did not answer.')
-  if (mode === 'empty') return { events: [], status: 'no-calendars' }
-  return {
-    events: queryEvents(range, options),
-    status: mode === 'delayed' ? 'delayed' : 'ok',
-  }
-}
-
-// Writes
-
-/** Synced events belong to their source app. Atlas refuses to change them. */
-export class ReadOnlyError extends Error {}
-
-let nextId = 1
-
-function log(kind: HistoryKind, eventIds: string[], summary: string, hid?: string) {
-  const entry: HistoryEntry = {
-    id: `h${nextId++}`,
-    at: toLocalIso(demoClock()),
-    kind,
-    eventIds,
-    summary,
-  }
-  if (hid) entry.hid = hid
-  store.history = [...store.history, entry]
-}
-
-function stored(id: string) {
-  const event = store.events.find((e) => e.id === id)
-  if (!event) throw new Error(`There is no event ${id}.`)
-  return event
-}
-
-function requireAtlas(event: StoredEvent) {
-  if (event.source !== 'atlas') {
-    throw new ReadOnlyError(
-      `${event.title} comes from ${sourceLabel(event.source)}. Change it there.`,
-    )
-  }
-}
-
-const partnersOf = (id: string) => getEvent(id)?.conflictsWith ?? []
-
-/** Logs "conflict flagged" when a change makes an event clash with new ones. */
-function flagNewConflicts(id: string, before: string[]) {
-  const added = partnersOf(id).filter((other) => !before.includes(other))
-  if (added.length === 0) return
-  const names = added.map((other) => stored(other).title).join(', ')
-  log('conflict-flagged', [id, ...added], `${stored(id).title} overlaps ${names}`)
-}
-
 export interface EventInput {
   title: string
+  /** Local ISO, like "2026-12-05T09:30". */
   start: string
   end: string
   allDay?: boolean
   location?: string
-  category?: StoredEvent['category']
+  category?: Category
   status?: string
 }
 
-function validate(input: Partial<EventInput>) {
-  if (input.title !== undefined && input.title.trim() === '') {
-    throw new Error('Give the event a title.')
+/** What a write gives back: the saved event and the titles it now overlaps. */
+export interface SaveResult {
+  event: CalendarEvent
+  overlaps: string[]
+}
+
+const usingMock = () => mock.mockMode() !== null
+
+// Requests
+
+async function send<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    cache: 'no-store',
+    ...init,
+    ...(init?.body ? { headers: { 'content-type': 'application/json' } } : {}),
+  })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new Error(body.error ?? 'The Atlas server did not answer.')
   }
-  if (input.start && input.end && input.end <= input.start) {
-    throw new Error('The event has to end after it starts.')
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+}
+
+// Reads
+
+/**
+ * The last range the calendar loaded. The views ask for one event or its
+ * history while they draw, which has to be an answer and not a request.
+ */
+let cache: { events: CalendarEvent[]; history: HistoryEntry[]; names: Map<string, string> } = {
+  events: [],
+  history: [],
+  names: new Map(),
+}
+
+function toEvent(dto: CalendarEventDto): Omit<CalendarEvent, 'conflictsWith'> {
+  return {
+    id: dto.id,
+    title: dto.title,
+    source: dto.source as Source,
+    // Atlas events have no source calendar, and neither has a synced event
+    // whose account was disconnected but whose events were kept (#102).
+    calendarId: dto.calendarId ?? (dto.source === 'atlas' ? 'atlas' : ''),
+    start: fromUtc(dto.startsAt, dto.allDay),
+    end: fromUtc(dto.endsAt, dto.allDay),
+    ...(dto.allDay ? { allDay: true } : {}),
+    ...(dto.kind === 'deadline' ? { kind: 'deadline' as const } : {}),
+    ...(dto.location ? { location: dto.location } : {}),
+    ...(dto.category ? { category: dto.category as Category } : {}),
+    ...(dto.status ? { status: dto.status } : {}),
+    ...(dto.notes ? { notes: dto.notes } : {}),
+    ...(dto.priority ? { priority: dto.priority as Priority } : {}),
+    ...(dto.important ? { important: true } : {}),
+    ...(dto.hidden ? { hidden: true } : {}),
+    ...(dto.overlapFriendly ? { overlapFriendly: true } : {}),
+    readOnly: dto.source !== 'atlas',
   }
 }
+
+const toHistory = (dto: HistoryDto): HistoryEntry => ({
+  id: dto.id,
+  at: fromUtc(dto.at),
+  kind: dto.kind as HistoryKind,
+  eventIds: dto.eventIds,
+  summary: dto.summary,
+  ...(dto.hid ? { hid: dto.hid } : {}),
+})
+
+/**
+ * Turns one answer from the server into what the views draw: overrides
+ * merged, conflicts worked out, and the reason each hidden event is hidden.
+ */
+function fromPayload(payload: CalendarPayload, { includeHidden = false }: QueryOptions): EventsResult {
+  const merged = payload.events.map(toEvent)
+  const conflicts = findConflicts(merged, new Set(payload.acknowledged))
+  const history = payload.history.map(toHistory)
+
+  const reasons = new Map<string, string>()
+  for (const entry of history) {
+    if (entry.hid) reasons.set(entry.hid, entry.summary)
+  }
+
+  const events = merged
+    .filter((e) => includeHidden || !e.hidden)
+    .map((e) => ({
+      ...e,
+      conflictsWith: conflicts.get(e.id) ?? [],
+      ...(e.hidden && reasons.has(e.id) ? { hiddenReason: reasons.get(e.id) } : {}),
+    }))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+
+  cache = {
+    events,
+    history,
+    names: new Map(
+      payload.events
+        .filter((e) => e.calendarId && e.calendarName)
+        .map((e) => [e.calendarId as string, e.calendarName as string]),
+    ),
+  }
+  return { events, status: payload.status, ...(payload.delayed ? { delayed: payload.delayed } : {}) }
+}
+
+export async function getEvents(range: DateRange, options: QueryOptions = {}): Promise<EventsResult> {
+  if (usingMock()) return mock.getEvents(range, options)
+  const q = `from=${range.start.toISOString()}&to=${range.end.toISOString()}`
+  return fromPayload(await send<CalendarPayload>(`/api/calendar/events?${q}`), options)
+}
+
+/** One event from the range on screen. The views call this while drawing. */
+export const getEvent = (id: string): CalendarEvent | undefined =>
+  usingMock() ? mock.getEvent(id) : cache.events.find((e) => e.id === id)
+
+/** The history entries that mention an event, oldest first (#84). */
+export const historyFor = (id: string): HistoryEntry[] =>
+  usingMock() ? mock.historyFor(id) : cache.history.filter((e) => e.eventIds.includes(id))
+
+/** The name of the calendar or course an event came from. */
+export const calendarName = (calendarId: string): string | undefined =>
+  usingMock()
+    ? mock.calendarName(calendarId)
+    : (cache.names.get(calendarId) ??
+      SOURCE_CALENDARS.find((c) => c.id === calendarId)?.name)
+
+// Writes
+
+/** Every write ends here, so both views reload from the database. */
+const changed = <T>(value: T): T => {
+  mock.bumpVersion()
+  return value
+}
+
+const fromWrite = (body: { event: CalendarEventDto; overlaps: { id: string; title: string }[] }): SaveResult => ({
+  event: { ...toEvent(body.event), conflictsWith: body.overlaps.map((o) => o.id) },
+  overlaps: body.overlaps.map((o) => o.title),
+})
+
+const mockResult = (event: CalendarEvent): SaveResult => ({
+  event,
+  overlaps: event.conflictsWith.map((id) => mock.getEvent(id)?.title ?? '').filter(Boolean),
+})
+
+const body = (input: Partial<EventInput>) => ({
+  ...(input.title !== undefined ? { title: input.title } : {}),
+  ...(input.start !== undefined ? { startsAt: toUtc(input.start, input.allDay) } : {}),
+  ...(input.end !== undefined ? { endsAt: toUtc(input.end, input.allDay) } : {}),
+  ...(input.allDay !== undefined ? { allDay: input.allDay } : {}),
+  ...(input.location !== undefined ? { location: input.location || null } : {}),
+  ...(input.category !== undefined ? { category: input.category || null } : {}),
+  ...(input.status !== undefined ? { status: input.status || null } : {}),
+})
 
 export async function createEvent(
   input: EventInput,
-  local: LocalFields = {},
-): Promise<CalendarEvent> {
-  validate(input)
-  const id = `atlas-${Date.now().toString(36)}-${nextId++}`
-  store.events = [...store.events, { ...input, id, source: 'atlas', calendarId: 'atlas' }]
-  if (Object.keys(local).length > 0) store.overrides.set(id, { eventId: id, ...local })
-  log('created', [id], `Created ${input.title}`)
-  flagNewConflicts(id, [])
-  commit()
-  return getEvent(id)!
+  local: { important?: boolean } = {},
+): Promise<SaveResult> {
+  if (usingMock()) return mockResult(await mock.createEvent(input, local))
+  const saved = await send<Parameters<typeof fromWrite>[0]>('/api/calendar/events', {
+    method: 'POST',
+    body: JSON.stringify({ ...body(input), important: local.important === true }),
+  })
+  return changed(fromWrite(saved))
 }
 
-export async function updateEvent(
-  id: string,
-  patch: Partial<EventInput>,
-): Promise<CalendarEvent> {
-  const current = stored(id)
-  requireAtlas(current)
-  const next = { ...current, ...patch }
-  validate(next)
-  const before = partnersOf(id)
-  store.events = store.events.map((e) => (e.id === id ? next : e))
-
-  const changed = (Object.keys(patch) as (keyof EventInput)[]).filter(
-    (key) => patch[key] !== current[key],
+export async function updateEvent(id: string, patch: Partial<EventInput>): Promise<SaveResult> {
+  if (usingMock()) return mockResult(await mock.updateEvent(id, patch))
+  const saved = await send<Parameters<typeof fromWrite>[0]>(
+    `/api/calendar/events/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify({ event: body(patch) }) },
   )
-  const onlyTime = changed.every((key) => key === 'start' || key === 'end')
-  if (changed.length > 0 && onlyTime) {
-    log('moved', [id], `Moved to ${format(parseISO(next.start), "EEE, MMM d 'at' h:mm a")}`)
-  } else if (changed.length > 0) {
-    log('edited', [id], `Edited ${changed.join(', ')}`)
-  }
-  flagNewConflicts(id, before)
-  commit()
-  return getEvent(id)!
+  return changed(fromWrite(saved))
 }
 
 /** Drag to move (#99): saves the new time and rechecks conflicts. */
-export const moveEvent = (id: string, start: string, end: string) =>
-  updateEvent(id, { start, end })
+export const moveEvent = (id: string, start: string, end: string) => updateEvent(id, { start, end })
 
-export async function deleteEvent(id: string) {
-  const event = stored(id)
-  requireAtlas(event)
-  store.events = store.events.filter((e) => e.id !== id)
-  store.overrides.delete(id)
-  log('deleted', [id], `Deleted ${event.title}`)
-  commit()
+export async function deleteEvent(id: string): Promise<void> {
+  if (usingMock()) return mock.deleteEvent(id)
+  await send<void>(`/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  changed(null)
 }
 
-const PRIORITY_LABEL: Record<Priority, string> = { low: 'low', medium: 'medium', high: 'high' }
-
 /**
- * Changes one of the user's own settings on an event (#86). Works for
- * synced events too, because these live in Atlas, not in the source.
- * Every call writes exactly one history entry (#84).
+ * One of the user's own settings on an event (#86). Allowed on synced
+ * events too, because this layer lives in Atlas, not in the source.
  */
-export async function setLocal<K extends keyof LocalFields>(
+export async function setLocal(
   id: string,
-  key: K,
-  value: LocalFields[K],
+  key: LocalKey,
+  value: unknown,
   reason?: string,
 ): Promise<CalendarEvent> {
-  stored(id)
-  const current = store.overrides.get(id) ?? { eventId: id }
-  if ((current[key] ?? undefined) === (value ?? undefined)) return getEvent(id)!
-  store.overrides.set(id, { ...current, [key]: value })
-
-  switch (key) {
-    case 'hidden':
-      if (value) log('hidden', [id], reason ? `Hidden: ${reason}` : 'Hidden by you', id)
-      else log('unhidden', [id], 'Shown again')
-      break
-    case 'notes':
-      log('note', [id], value ? 'Note updated' : 'Note removed')
-      break
-    case 'priority':
-      log('priority', [id], value ? `Priority set to ${PRIORITY_LABEL[value as Priority]}` : 'Priority cleared')
-      break
-    case 'important':
-      log('importance', [id], value ? 'Marked important' : 'No longer important')
-      break
-    case 'overlapFriendly':
-      log('overlap', [id], value ? 'Allowed to overlap other events' : 'No longer allowed to overlap')
-      break
-  }
-  commit()
-  return getEvent(id)!
+  if (usingMock()) return mock.setLocal(id, key, value as never, reason)
+  const saved = await send<{ event: CalendarEventDto }>(
+    `/api/calendar/events/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify({ local: { key, value, reason } }) },
+  )
+  return changed({ ...toEvent(saved.event), conflictsWith: [] })
 }
 
-/**
- * The user's choice in the conflict dialog (#93): keep one event and hide
- * the other, or keep both. Writes one history entry (#94).
- */
+/** The user's choice in the conflict dialog (#93). */
 export async function resolveConflict(aId: string, bId: string, keepId: string | null) {
-  const a = stored(aId)
-  const b = stored(bId)
-  if (keepId === null) {
-    store.acknowledged.add(pairKey(aId, bId))
-    log('conflict-resolved', [aId, bId], `Kept both ${a.title} and ${b.title}`)
-  } else {
-    const [kept, lost] = keepId === aId ? [a, b] : [b, a]
-    const current = store.overrides.get(lost.id) ?? { eventId: lost.id }
-    store.overrides.set(lost.id, { ...current, hidden: true })
-    log('conflict-resolved', [aId, bId], `Kept ${kept.title} over ${lost.title}`, lost.id)
-  }
-  commit()
+  if (usingMock()) return mock.resolveConflict(aId, bId, keepId)
+  await send<void>('/api/calendar/conflicts', {
+    method: 'POST',
+    body: JSON.stringify({ a: aId, b: bId, keep: keepId }),
+  })
+  changed(null)
 }
-
-/**
- * What a sync does: replaces every synced event with the provider's copy.
- * Atlas events, overrides and history are never touched (#88).
- */
-export function resync(incoming: StoredEvent[]) {
-  store.events = [
-    ...store.events.filter((e) => e.source === 'atlas'),
-    ...incoming.filter((e) => e.source !== 'atlas'),
-  ]
-  commit()
-}
-
-/** A copy of the local layer, for tests that check sync leaves it alone. */
-export const overridesSnapshot = () =>
-  [...store.overrides.values()].map((o) => ({ ...o }))

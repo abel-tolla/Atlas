@@ -1,6 +1,11 @@
 import { oauthSignIn } from '../../lib/auth/actions'
 
-/** "Continue with Google / Microsoft", with the divider that comes after them. */
+/**
+ * "Continue with Google", with the divider that comes after it.
+ *
+ * Microsoft sign-in is held back for a later release (#50). The colour and the
+ * `microsoft` event source stay, because calendar events still come from there.
+ */
 export function SocialButtons({ from }: { from: string }) {
   return (
     <>
@@ -9,12 +14,6 @@ export function SocialButtons({ from }: { from: string }) {
           <button className="btn btn--social" data-source="google">
             <span className="source-dot" aria-hidden />
             Continue with Google
-          </button>
-        </form>
-        <form action={oauthSignIn.bind(null, 'microsoft-entra-id', from)}>
-          <button className="btn btn--social" data-source="microsoft">
-            <span className="source-dot" aria-hidden />
-            Continue with Microsoft
           </button>
         </form>
       </div>

@@ -1,30 +1,37 @@
-import { parseISO, startOfDay } from 'date-fns'
+import { format, parseISO, startOfDay } from 'date-fns'
 import { ChevronRight } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import {
-  DEMO_DAY,
   NEEDS_CHECK,
   sourceLabel,
   type CalendarEvent,
 } from '../data'
 import { layoutDay } from '../layout'
 import {
-  DEMO_NOW,
   durationMinutes,
   formatTime,
   formatTimeRange,
   minutesOfDay,
+  now,
 } from '../time'
 
-const FIRST_HOUR = 8
-const LAST_HOUR = 21
+/*
+ * The timeline covers the whole day and scrolls to the hour you are in.
+ * It used to show 8 AM to 9 PM only, and the "now" line was placed by the
+ * real time with nothing to clamp it, so after 9 PM the line was drawn
+ * below the card and hung outside it.
+ */
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const PX_PER_MINUTE = 0.5
+/** How far above the current hour the view opens, in minutes. */
+const LEAD_MINUTES = 90
 const EVENT_INSET = 1
 const TWO_LINE_MIN_MINUTES = 75
 
 const hourLabel = (hour: number) =>
   `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
 
-const toPx = (minutes: number) => (minutes - FIRST_HOUR * 60) * PX_PER_MINUTE
+const toPx = (minutes: number) => minutes * PX_PER_MINUTE
 
 const startMinutes = (event: CalendarEvent) =>
   minutesOfDay(parseISO(event.start))
@@ -34,7 +41,7 @@ const lengthMinutes = (event: CalendarEvent) =>
 
 /** The lane is null when the event has the full width of the timeline. */
 function lanesOf(events: CalendarEvent[]) {
-  const { placed } = layoutDay(events, startOfDay(DEMO_NOW))
+  const { placed } = layoutDay(events, startOfDay(now()))
   return new Map(
     placed.map(({ event, col, cols }) => [
       event.id,
@@ -61,10 +68,17 @@ export function Timeline({ events: allEvents, onOpenCalendar }: TimelineProps) {
   // All-day events (like Canvas due dates) have no place on an hour grid.
   const events = allEvents.filter((event) => !event.allDay)
   const lanes = lanesOf(events)
-  const hours = Array.from(
-    { length: LAST_HOUR - FIRST_HOUR + 1 },
-    (_, index) => FIRST_HOUR + index,
-  )
+  const rightNow = now()
+  const nowPx = toPx(minutesOfDay(rightNow))
+  const scroller = useRef<HTMLDivElement>(null)
+
+  // Open on the hour the student is in, not at midnight.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el) el.scrollTop = Math.max(0, nowPx - LEAD_MINUTES * PX_PER_MINUTE)
+    // Once, when the card appears. Later scrolling belongs to the reader.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <section className="timeline card" aria-labelledby="timeline-heading">
@@ -76,33 +90,32 @@ export function Timeline({ events: allEvents, onOpenCalendar }: TimelineProps) {
         </button>
       </div>
 
-      <div
-        className="timeline-grid"
-        style={{ height: (LAST_HOUR - FIRST_HOUR) * 60 * PX_PER_MINUTE }}
-      >
-        {hours.map((hour) => (
-          <div key={hour} className="timeline-hour" style={{ top: toPx(hour * 60) }}>
-            <span>{hourLabel(hour)}</span>
-          </div>
-        ))}
-
-        <ol className="timeline-events">
-          {events.map((event) => (
-            <EventBlock
-              key={event.id}
-              event={event}
-              lane={lanes.get(event.id) ?? null}
-              conflict={flagged(event, events)}
-            />
+      <div className="timeline-scroll" ref={scroller}>
+        <div className="timeline-grid" style={{ height: 24 * 60 * PX_PER_MINUTE }}>
+          {HOURS.map((hour) => (
+            <div key={hour} className="timeline-hour" style={{ top: toPx(hour * 60) }}>
+              <span>{hourLabel(hour)}</span>
+            </div>
           ))}
-        </ol>
 
-        <div
-          className="timeline-now"
-          style={{ top: toPx(DEMO_DAY.nowMinutes) }}
-          aria-label={`Now, ${DEMO_DAY.nowLabel} PM`}
-        >
-          <span>{DEMO_DAY.nowLabel}</span>
+          <ol className="timeline-events">
+            {events.map((event) => (
+              <EventBlock
+                key={event.id}
+                event={event}
+                lane={lanes.get(event.id) ?? null}
+                conflict={flagged(event, events)}
+              />
+            ))}
+          </ol>
+
+          <div
+            className="timeline-now"
+            style={{ top: nowPx }}
+            aria-label={`Now, ${format(rightNow, 'h:mm a')}`}
+          >
+            <span>{format(rightNow, 'h:mm')}</span>
+          </div>
         </div>
       </div>
     </section>

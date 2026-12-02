@@ -3,7 +3,7 @@
 import { format, isValid, parse } from 'date-fns'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import { DEMO_NOW, type CalendarMode } from '../../time'
+import { now, type CalendarMode } from '../../time'
 import { useShell } from '../AppShell'
 import { CalendarView } from './CalendarView'
 
@@ -20,11 +20,13 @@ interface Position {
 function fromAddress(params: URLSearchParams): Position {
   const view = params.get('view')
   const date = params.get('date')
-  const parsed = date ? parse(date, DATE_FORMAT, DEMO_NOW) : null
+  const today = now()
+  const parsed = date ? parse(date, DATE_FORMAT, today) : null
+  // A date of today keeps the real time of day, so the grid opens at the
+  // right place and the now line is where it belongs.
   return {
     view: MODES.includes(view as CalendarMode) ? (view as CalendarMode) : null,
-    anchor:
-      parsed && isValid(parsed) && date !== format(DEMO_NOW, DATE_FORMAT) ? parsed : DEMO_NOW,
+    anchor: parsed && isValid(parsed) && date !== format(today, DATE_FORMAT) ? parsed : today,
   }
 }
 

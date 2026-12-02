@@ -102,3 +102,150 @@ describe('eventsOnDate', () => {
     expect(eventsOnDate(events, day).map((e) => e.id)).toEqual(['due', 'early', 'late'])
   })
 })
+
+// A Canvas assignment is stored as a moment: its start and its end are the
+// same, and it carries kind: 'deadline'. For a student whose zone puts that
+// moment at 00:00, it used to be drawn on no day at all, so 66 real
+// assignments were missing. It now goes in the strip above the hours, which
+// is where a thing with no length belongs and where nobody has to scroll to
+// find it.
+//
+// These fixtures carry `kind`, because the real ones do (calendarApi.ts maps
+// it from the DTO). Without it they would go down the plain-event path and
+// prove nothing about Canvas rows.
+
+describe('a deadline belongs to its day, in the strip above the hours', () => {
+  const nov = (date: number, time: string) => `2026-11-${String(date).padStart(2, '0')}T${time}`
+  const deadline = (id: string, at: string) => ({
+    id,
+    start: at,
+    end: at,
+    kind: 'deadline' as const,
+  })
+
+  const nov3 = new Date(2026, 10, 3)
+  const nov4 = new Date(2026, 10, 4)
+  const nov5 = new Date(2026, 10, 5)
+  /** Monday 2 November to Sunday 8 November, as a week view shows it. */
+  const week = Array.from({ length: 7 }, (_, i) => new Date(2026, 10, 2 + i))
+
+  it('puts a deadline due at local midnight in the strip, on its own day', () => {
+    const { bars, rows } = layoutAllDay([deadline('ps4', nov(4, '00:00'))], week)
+    // 4 November is the third column of a week that starts on the 2nd.
+    expect(bars).toMatchObject([{ start: 2, span: 1, row: 0 }])
+    expect(bars[0].event.id).toBe('ps4')
+    expect(rows).toBe(1)
+  })
+
+  it('keeps a deadline off the hour canvas, whatever time it is due', () => {
+    const dues = [deadline('midnight', nov(4, '00:00')), deadline('tonight', nov(4, '23:59'))]
+    expect(layoutDay(dues, nov4).placed, 'a moment has no height to draw').toEqual([])
+    expect(layoutDay(dues, nov4).collapsed).toEqual([])
+  })
+
+  it('keeps a midnight deadline out of the days on either side', () => {
+    const due = [deadline('ps4', nov(4, '00:00'))]
+    expect(layoutAllDay(due, [nov3]).bars).toEqual([])
+    expect(layoutAllDay(due, [nov5]).bars).toEqual([])
+    expect(layoutAllDay(due, [nov4]).bars).toHaveLength(1)
+  })
+
+  // The two ends of one day: 23:59 and 00:00 the next morning are one minute
+  // apart and belong to different days.
+  it('puts a 23:59 deadline and the next midnight on their own days, never both', () => {
+    const both = [deadline('tonight', nov(4, '23:59')), deadline('tomorrow', nov(5, '00:00'))]
+
+    const { bars } = layoutAllDay(both, week)
+    const byId = Object.fromEntries(bars.map((b) => [b.event.id, b]))
+    expect(byId.tonight).toMatchObject({ start: 2, span: 1 })
+    expect(byId.tomorrow).toMatchObject({ start: 3, span: 1 })
+
+    // And the month grid agrees, because it reads the same two strings.
+    expect(eventsOnDate(both, nov4).map((e) => e.id)).toEqual(['tonight'])
+    expect(eventsOnDate(both, nov5).map((e) => e.id)).toEqual(['tomorrow'])
+  })
+
+  it('draws a whole week of midnight deadlines, one on each day', () => {
+    // The real shape of the data: every assignment at 00:00 local.
+    const dues = week.map((_, i) => deadline(`due-${i}`, nov(2 + i, '00:00')))
+    const { bars, rows } = layoutAllDay(dues, week)
+    expect(bars.map((b) => [b.event.id, b.start, b.span])).toEqual(
+      dues.map((d, i) => [d.id, i, 1]),
+    )
+    // One per day never has to stack, so the strip stays one row tall.
+    expect(rows).toBe(1)
+  })
+
+  it('stacks deadlines that fall on the same day, one row each', () => {
+    const dues = Array.from({ length: 8 }, (_, i) => deadline(`due-${i}`, nov(4, '23:59')))
+    const { bars, rows } = layoutAllDay(dues, week)
+    expect(bars).toHaveLength(8)
+    expect(new Set(bars.map((b) => b.row)).size, 'eight rows, so none covers another').toBe(8)
+    expect(bars.every((b) => b.start === 2 && b.span === 1)).toBe(true)
+    expect(rows).toBe(8)
+  })
+
+  it('still reaches the month grid, which draws it as a chip', () => {
+    const due = deadline('ps4', nov(4, '00:00'))
+    expect(eventsOnDate([due], nov4).map((e) => e.id)).toEqual(['ps4'])
+    expect(eventsOnDate([due], nov3)).toEqual([])
+    expect(eventsOnDate([due], nov5)).toEqual([])
+  })
+
+  // In the month grid a deadline is a chip among the day's events, sorted by
+  // its time, not lifted to the front the way an all-day event is. A due date
+  // at 23:59 is therefore the last chip of its day.
+  it('sorts among the day’s chips by its time, not ahead of them', () => {
+    const list = [ev('lecture', '09:30', '10:45'), deadline('ps4', nov(4, '23:59'))]
+    expect(eventsOnDate(list, nov4).map((e) => e.id)).toEqual(['lecture', 'ps4'])
+
+    const early = [ev('lecture', '09:30', '10:45'), deadline('ps4', nov(4, '00:00'))]
+    expect(eventsOnDate(early, nov4).map((e) => e.id)).toEqual(['ps4', 'lecture'])
+  })
+})
+
+// A zero-length event that is NOT a deadline is a different thing: a
+// calendar entry someone saved with no duration. It still belongs on the
+// hour canvas, at its minute.
+
+describe('a zero-length plain event stays on the hour canvas', () => {
+  const nov = (date: number, time: string) => `2026-11-${String(date).padStart(2, '0')}T${time}`
+  const nov3 = new Date(2026, 10, 3)
+  const nov4 = new Date(2026, 10, 4)
+  const nov5 = new Date(2026, 10, 5)
+
+  it('is drawn at its minute, with room enough to click', () => {
+    const blip = { id: 'blip', start: nov(4, '09:30'), end: nov(4, '09:30') }
+    const [block] = layoutDay([blip], nov4).placed
+    expect(block).toMatchObject({ top: 570 })
+    expect(block.height).toBeGreaterThanOrEqual(20)
+    expect(layoutAllDay([blip], [nov4]).bars, 'and not in the strip').toEqual([])
+  })
+
+  it('belongs to its own day and no other', () => {
+    const blip = { id: 'blip', start: nov(4, '00:00'), end: nov(4, '00:00') }
+    expect(layoutDay([blip], nov4).placed).toHaveLength(1)
+    expect(layoutDay([blip], nov3).placed).toEqual([])
+    expect(layoutDay([blip], nov5).placed).toEqual([])
+    expect(eventsOnDate([blip], nov4).map((e) => e.id)).toEqual(['blip'])
+  })
+
+  it('has not changed what a normal event does at a day boundary', () => {
+    const overnight = { id: 'overnight', start: nov(4, '23:00'), end: nov(5, '01:00') }
+    const ends = { id: 'ends', start: nov(3, '23:00'), end: nov(4, '00:00') }
+    expect(eventsOnDate([overnight], nov4).map((e) => e.id)).toEqual(['overnight'])
+    expect(eventsOnDate([overnight], nov5).map((e) => e.id)).toEqual(['overnight'])
+    expect(layoutDay([overnight], nov4).placed).toHaveLength(1)
+    expect(layoutDay([overnight], nov5).placed).toHaveLength(1)
+    // An event that ends as the day begins is not in that day.
+    expect(eventsOnDate([ends], nov4)).toEqual([])
+    expect(eventsOnDate([ends], nov3).map((e) => e.id)).toEqual(['ends'])
+    expect(layoutDay([ends], nov4).placed).toEqual([])
+  })
+
+  it('still keeps an all-day event off the hour canvas', () => {
+    const due = { id: 'due', start: nov(4, '00:00'), end: nov(5, '00:00'), allDay: true }
+    expect(layoutDay([due], nov4).placed).toEqual([])
+    expect(layoutAllDay([due], [nov4]).bars).toHaveLength(1)
+  })
+})

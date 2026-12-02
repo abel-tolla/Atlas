@@ -1,8 +1,17 @@
 import type { Metadata } from 'next'
-import { Placeholder } from '../../../components/Placeholder'
+import { TasksPanel } from '../../../components/tasks/TasksPanel'
 
 export const metadata: Metadata = { title: 'Tasks · Atlas' }
 
-export default function TasksPage() {
-  return <Placeholder view="Tasks" />
+/**
+ * ?event=<id> opens the form with that event already chosen, which is what
+ * "Plan for this event" links to (#121).
+ */
+export default async function TasksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ event?: string }>
+}) {
+  const { event } = await searchParams
+  return <TasksPanel presetEventId={event} />
 }

@@ -14,7 +14,9 @@ export default defineConfig({
   dbCredentials: {
     // Migrations use Neon's direct connection when there is one, since the
     // pooled connection can drop the session a migration relies on.
-    url: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL ?? '',
+    // `||`, not `??`: an unset variable and one set to "" both mean "no
+    // direct connection, use the pooled one".
+    url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || '',
   },
   strict: true,
   verbose: true,

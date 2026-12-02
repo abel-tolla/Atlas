@@ -15,7 +15,14 @@ import {
 /** Weeks start on Monday across the app. */
 export const WEEK_STARTS_ON = 1
 
-/** The demo clock is frozen so the screens always match the design. */
+/** The clock the screens use. Its own function, so tests can freeze it. */
+export const now = () => new Date()
+
+/**
+ * The frozen clock of the demo data in src/data.ts. The screens no longer
+ * follow it: they read the real database and the real time. To see the demo
+ * week, ask for it in the address: /calendar?mock=stress&date=2026-11-04.
+ */
 export const DEMO_NOW = new Date(2026, 10, 4, 19, 3)
 
 const loadedAt = Date.now()
@@ -29,6 +36,20 @@ export const demoClock = () => new Date(DEMO_NOW.getTime() + (Date.now() - loade
  * as strings gives the same answer as comparing the times.
  */
 export const toLocalIso = (date: Date) => format(date, "yyyy-MM-dd'T'HH:mm")
+
+/**
+ * A UTC instant from the server as the local ISO the views use. An all-day
+ * event keeps its UTC date, so it never shifts a day for someone in another
+ * time zone (F-37).
+ */
+export const fromUtc = (iso: string, allDay = false) =>
+  allDay ? `${iso.slice(0, 10)}T00:00` : toLocalIso(new Date(iso))
+
+/** A local ISO from the views as the UTC instant the database stores. */
+export const toUtc = (local: string, allDay = false) =>
+  allDay
+    ? new Date(`${local.slice(0, 10)}T00:00:00.000Z`).toISOString()
+    : parseISO(local).toISOString()
 
 export const minutesOfDay = (date: Date) =>
   date.getHours() * 60 + date.getMinutes()

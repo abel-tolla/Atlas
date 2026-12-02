@@ -9,7 +9,17 @@ interface Timed {
   start: string
   end: string
   allDay?: boolean
+  /** A deadline is one moment, like a Canvas due date. */
+  kind?: 'event' | 'deadline'
 }
+
+/**
+ * Events that belong in the strip above the hours: all-day events, and
+ * deadlines. A deadline has no length, so an hour canvas would draw it as a
+ * sliver at its minute, and a due date at midnight would sit 23 hours above
+ * the part of the day anybody is looking at.
+ */
+const isBar = (e: Timed) => Boolean(e.allDay) || e.kind === 'deadline'
 
 export interface Placed<E> {
   event: E
@@ -47,6 +57,14 @@ const DAY_MINUTES = 24 * 60
  * When a group needs `collapseAt` columns or more, only the first column is
  * drawn (at half width) and the rest fold into a badge beside it.
  */
+/**
+ * Is the event inside this day? A deadline has no length, like a Canvas
+ * assignment due at midnight, so it counts by the moment itself. Without
+ * this it would be drawn on no day at all.
+ */
+const inDay = (e: Timed, dayStart: string, dayEnd: string) =>
+  e.start < dayEnd && (e.end > dayStart || (e.end === e.start && e.start >= dayStart))
+
 export function layoutDay<E extends Timed>(
   events: E[],
   day: Date,
@@ -56,7 +74,7 @@ export function layoutDay<E extends Timed>(
   const dayEnd = toLocalIso(addDays(day, 1))
 
   const items = events
-    .filter((e) => !e.allDay && e.start < dayEnd && e.end > dayStart)
+    .filter((e) => !isBar(e) && inDay(e, dayStart, dayEnd))
     .map((event) => {
       const from = event.start < dayStart ? 0 : minutesInto(day, event.start)
       const to = event.end > dayEnd ? DAY_MINUTES : minutesInto(day, event.end)
@@ -137,10 +155,17 @@ export function layoutAllDay<E extends Timed>(events: E[], days: Date[]) {
   const first = days[0]
   const last = days.length - 1
   const bars = events
-    .filter((e) => e.allDay)
+    .filter(isBar)
     .map((event) => {
       const from = differenceInCalendarDays(parseISO(event.start), first)
-      const to = differenceInCalendarDays(addMinutes(parseISO(event.end), -1), first)
+      // A deadline sits on its own day. An all-day event ends at the
+      // midnight after its last day, so step back a minute to find it.
+      // Subtracting a minute from a deadline at midnight would move it to
+      // the day before.
+      const to =
+        event.kind === 'deadline'
+          ? from
+          : differenceInCalendarDays(addMinutes(parseISO(event.end), -1), first)
       return { event, from: Math.max(from, 0), to: Math.min(to, last) }
     })
     .filter((bar) => bar.to >= 0 && bar.from <= last)
@@ -165,7 +190,7 @@ export function eventsOnDate<E extends Timed>(events: E[], day: Date) {
   const dayStart = toLocalIso(day)
   const dayEnd = toLocalIso(addDays(day, 1))
   return events
-    .filter((e) => e.start < dayEnd && e.end > dayStart)
+    .filter((e) => inDay(e, dayStart, dayEnd))
     .sort(
       (a, b) =>
         Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) ||

@@ -12,7 +12,10 @@ import {
 } from 'react'
 import { sourceLabel, type CalendarEvent } from '../../data'
 import { layoutAllDay, layoutDay } from '../../layout'
-import { DEMO_NOW, formatTimeRange, minutesOfDay, toLocalIso } from '../../time'
+import type { TaskView } from '../../taskApi'
+import { formatTimeRange, minutesOfDay, now, toLocalIso } from '../../time'
+import { dayKey } from '../../useTasksDue'
+import { DeadlineMark } from './DeadlineMark'
 import {
   ConflictFlag,
   HiddenFlag,
@@ -22,7 +25,7 @@ import {
   shortTime,
 } from './parts'
 
-const HOUR_PX = 48
+const HOUR_PX = 56
 const PX_PER_MINUTE = HOUR_PX / 60
 const SNAP_MINUTES = 15
 const DRAG_THRESHOLD_PX = 4
@@ -60,6 +63,8 @@ export interface TimeGridProps {
   loading: boolean
   /** Week view: day headers open that day. */
   linkDays: boolean
+  /** Task deadlines by day, from useTasksDue (#122). */
+  deadlines: Map<string, TaskView[]>
   onOpenEvent: (id: string, from: HTMLElement) => void
   onOpenMore: (events: CalendarEvent[], from: HTMLElement) => void
   onOpenDay: (day: Date) => void
@@ -73,6 +78,7 @@ export function TimeGrid({
   events,
   loading,
   linkDays,
+  deadlines,
   onOpenEvent,
   onOpenMore,
   onOpenDay,
@@ -88,8 +94,16 @@ export function TimeGrid({
   const [pending, setPending] = useState<{ id: string; start: string; end: string } | null>(null)
 
   useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    // Open on the hour the student is in. Before paint, not animated: an
+    // animation from midnight on every load is motion nobody asked for.
+    const today = days.some((day) => isSameDay(day, now()))
+    const minutes = today ? minutesOfDay(now()) - 60 : FIRST_VISIBLE_HOUR * 60
     // A little above the hour, so its label clears the sticky header.
-    if (scroller.current) scroller.current.scrollTop = FIRST_VISIBLE_HOUR * HOUR_PX - 12
+    el.scrollTop = Math.max(0, minutes * PX_PER_MINUTE - 12)
+    // Once, when the grid appears. After that the scroll is the reader's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => setPending(null), [events])
@@ -113,7 +127,8 @@ export function TimeGrid({
     [days, shown],
   )
   const allDay = useMemo(() => layoutAllDay(shown, days), [shown, days])
-  const todayIndex = days.findIndex((day) => isSameDay(day, DEMO_NOW))
+  const rightNow = now()
+  const todayIndex = days.findIndex((day) => isSameDay(day, rightNow))
 
   const startDrag = (e: PointerEvent<HTMLButtonElement>, event: CalendarEvent, dayIndex: number) => {
     // Touch keeps scrolling the grid. Touch users move events from the form.
@@ -234,6 +249,12 @@ export function TimeGrid({
                   ) : (
                     <span className="tg-day-link">{label}</span>
                   )}
+                  {deadlines.has(dayKey(day)) && (
+                    <DeadlineMark
+                      tasks={deadlines.get(dayKey(day))!}
+                      day={format(day, 'MMMM d')}
+                    />
+                  )}
                 </div>
               )
             })}
@@ -241,7 +262,9 @@ export function TimeGrid({
 
           {(allDay.rows > 0 || loading) && (
             <div className="tg-allday">
-              <span className="tg-gutter overline">All day</span>
+              <span className="tg-gutter overline">
+                {allDay.bars.every((bar) => bar.event.kind === 'deadline') ? 'Due' : 'All day'}
+              </span>
               <ul
                 className="tg-allday-bars"
                 style={{ gridTemplateRows: `repeat(${Math.max(allDay.rows, 1)}, 24px)` }}
@@ -255,11 +278,15 @@ export function TimeGrid({
                       type="button"
                       className={eventClass('cal-bar', event)}
                       data-source={event.source}
+                      data-deadline={event.kind === 'deadline' ? '' : undefined}
                       data-event-id={event.id}
                       aria-label={eventLabel(event)}
                       onClick={(e) => onOpenEvent(event.id, e.currentTarget)}
                     >
                       <SourceMark source={event.source} />
+                      {event.kind === 'deadline' && (
+                        <span className="cal-bar-time">{shortTime(event)}</span>
+                      )}
                       <span className="cal-bar-title">{event.title}</span>
                       {event.hidden && <HiddenFlag />}
                     </button>
@@ -286,6 +313,7 @@ export function TimeGrid({
                 columns.current[dayIndex] = el
               }}
               className="tg-col"
+              data-today={dayIndex === todayIndex ? '' : undefined}
               onClick={(e) => createAt(e, day)}
             >
               {loading &&
@@ -314,6 +342,7 @@ export function TimeGrid({
                       data-event-id={event.id}
                       data-movable={event.readOnly ? undefined : ''}
                       data-dragging={dragging ? '' : undefined}
+                      data-tall={tall ? '' : undefined}
                       style={{
                         top: top * PX_PER_MINUTE + 1,
                         height: Math.max(heightPx - 2, 16),
@@ -370,8 +399,8 @@ export function TimeGrid({
               {dayIndex === todayIndex && (
                 <div
                   className="tg-now"
-                  style={{ top: minutesOfDay(DEMO_NOW) * PX_PER_MINUTE }}
-                  aria-label={`Now, ${format(DEMO_NOW, 'h:mm a')}`}
+                  style={{ top: minutesOfDay(rightNow) * PX_PER_MINUTE }}
+                  aria-label={`Now, ${format(rightNow, 'h:mm a')}`}
                   role="img"
                 />
               )}

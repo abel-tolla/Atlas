@@ -1,5 +1,6 @@
 'use client'
 
+import { format } from 'date-fns'
 import { usePathname } from 'next/navigation'
 import {
   createContext,
@@ -11,9 +12,10 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react'
-import { DEMO_DAY, INBOX, type InboxId } from '../data'
+import { INBOX, type InboxId } from '../data'
 import { saveTimeZone } from '../lib/auth/actions'
 import type { CurrentUser } from '../lib/auth/current-user'
+import { now } from '../time'
 import { useTheme } from '../useTheme'
 import { Header } from './Header'
 import { Sidebar, viewFor } from './Sidebar'
@@ -25,8 +27,6 @@ interface Shell {
   /** Demo state that lives across pages, as it did before routes existed. */
   inbox: InboxId[]
   setInbox: Dispatch<SetStateAction<InboxId[]>>
-  doneTasks: string[]
-  setDoneTasks: Dispatch<SetStateAction<string[]>>
 }
 
 const ShellContext = createContext<Shell | null>(null)
@@ -43,7 +43,6 @@ export function AppShell({ children, user }: { children: ReactNode; user: Curren
   const { theme, toggleTheme } = useTheme()
   const [toast, setToast] = useState('')
   const [inbox, setInbox] = useState(INBOX)
-  const [doneTasks, setDoneTasks] = useState<string[]>([])
   const notify = useCallback((message: string) => setToast(message), [])
   const view = viewFor(pathname)
 
@@ -69,11 +68,11 @@ export function AppShell({ children, user }: { children: ReactNode; user: Curren
   }, [user.timeZone])
 
   return (
-    <ShellContext.Provider value={{ notify, inbox, setInbox, doneTasks, setDoneTasks }}>
+    <ShellContext.Provider value={{ notify, inbox, setInbox }}>
       <div className="app">
         <Sidebar view={view} user={user} />
         <main className="main">
-          <Header title={view} date={DEMO_DAY.date} theme={theme} onToggleTheme={toggleTheme} />
+          <Header title={view} date={format(now(), 'EEEE, MMMM d')} theme={theme} onToggleTheme={toggleTheme} />
           {children}
         </main>
         {toast && (

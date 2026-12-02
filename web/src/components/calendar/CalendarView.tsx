@@ -13,16 +13,17 @@ import {
   updateEvent,
   type EventInput,
 } from '../../calendarApi'
-import { DEMO_DAY, type CalendarEvent, type Source } from '../../data'
+import type { CalendarEvent, Source } from '../../data'
 import {
-  DEMO_NOW,
   daysIn,
   rangeFor,
+  now,
   rangeLabel,
   shiftAnchor,
   type CalendarMode,
 } from '../../time'
 import { useEvents } from '../../useEvents'
+import { useTasksDue } from '../../useTasksDue'
 import { CalendarToolbar } from './CalendarToolbar'
 import { ConflictDialog } from './ConflictDialog'
 import { EventDetails, SOURCE_APP } from './EventDetails'
@@ -50,10 +51,10 @@ const ICON = { size: 20, strokeWidth: 1.75, absoluteStrokeWidth: true, 'aria-hid
 const appName = (source: Source) =>
   source === 'atlas' ? 'Atlas' : SOURCE_APP[source]
 
-const conflictNote = (event: CalendarEvent | undefined) => {
-  const names = (event?.conflictsWith ?? []).map((id) => getEvent(id)?.title).filter(Boolean)
-  return names.length > 0 ? ` It now overlaps ${names.join(', ')}.` : ''
-}
+// The server works out what a saved event clashes with and sends the names
+// back, so the message is right even for an event outside the range on screen.
+const conflictNote = (names: string[]) =>
+  names.length > 0 ? ` It now overlaps ${names.join(', ')}.` : ''
 
 function focusEvent(id: string) {
   document.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(id)}"]`)?.focus()
@@ -69,7 +70,9 @@ export function CalendarView({
 }: CalendarViewProps) {
   const range = useMemo(() => rangeFor(mode, anchor), [mode, anchor])
   const days = useMemo(() => daysIn(range), [range])
-  const { events: loaded, status, error, loading, retry } = useEvents(range)
+  const { events: loaded, status, delayed, error, loading, retry } = useEvents(range)
+  // Real task deadlines for the days on screen (#122).
+  const deadlines = useTasksDue(range)
   const [showHidden, setShowHidden] = useState(false)
   const [open, setOpen] = useState<Open | null>(null)
   const [form, setForm] = useState<{ event?: CalendarEvent; start?: Date } | null>(null)
@@ -116,10 +119,12 @@ export function CalendarView({
     onModeChange('day')
   }
 
-  const newEventStart = () =>
-    isSameDay(anchor, DEMO_NOW)
-      ? startOfHour(addHours(DEMO_NOW, 1))
+  const newEventStart = () => {
+    const today = now()
+    return isSameDay(anchor, today)
+      ? startOfHour(addHours(today, 1))
       : setHours(startOfDay(anchor), 9)
+  }
 
   const fail = (err: unknown) => onNotify((err as Error).message)
 
@@ -131,7 +136,7 @@ export function CalendarView({
     if (target.closest('input, textarea, select, [contenteditable], dialog, .popover')) return
     if (document.querySelector('dialog[open]') || form || conflict) return
     const actions: Record<string, () => void> = {
-      t: () => onAnchorChange(DEMO_NOW),
+      t: () => onAnchorChange(now()),
       d: () => onModeChange('day'),
       w: () => onModeChange('week'),
       m: () => onModeChange('month'),
@@ -155,15 +160,15 @@ export function CalendarView({
   const save = async (input: EventInput, important: boolean) => {
     if (form?.event) {
       const id = form.event.id
-      await updateEvent(id, input)
+      const { overlaps } = await updateEvent(id, input)
       await setLocal(id, 'important', important || undefined)
-      onNotify(`Saved ${input.title}.${conflictNote(getEvent(id))}`)
+      onNotify(`Saved ${input.title}.${conflictNote(overlaps)}`)
       setForm(null)
       requestAnimationFrame(() => focusEvent(id))
       return
     }
-    const created = await createEvent(input, important ? { important: true } : {})
-    onNotify(`Added ${created.title}.${conflictNote(created)}`)
+    const { event: created, overlaps } = await createEvent(input, important ? { important: true } : {})
+    onNotify(`Added ${created.title}.${conflictNote(overlaps)}`)
     setForm(null)
     const start = parseISO(created.start)
     if (start < range.start || start >= range.end) onAnchorChange(start)
@@ -171,9 +176,9 @@ export function CalendarView({
 
   const move = (event: CalendarEvent, start: string, end: string) =>
     moveEvent(event.id, start, end)
-      .then((moved) => {
+      .then(({ event: moved, overlaps }) => {
         onNotify(
-          `Moved ${moved.title} to ${format(parseISO(start), "EEE 'at' h:mm a")}.${conflictNote(moved)}`,
+          `Moved ${moved.title} to ${format(parseISO(start), "EEE 'at' h:mm a")}.${conflictNote(overlaps)}`,
         )
         requestAnimationFrame(() => focusEvent(moved.id))
       })
@@ -196,6 +201,7 @@ export function CalendarView({
         days={days}
         events={events}
         loading={loading}
+        deadlines={deadlines}
         onOpenEvent={openEvent}
         onOpenDay={openDay}
       />
@@ -206,6 +212,7 @@ export function CalendarView({
         events={events}
         loading={loading}
         linkDays={mode === 'week'}
+        deadlines={deadlines}
         onOpenEvent={openEvent}
         onOpenMore={(group, from) =>
           setOpen({ kind: 'more', events: group, anchor: from.getBoundingClientRect(), from })
@@ -224,7 +231,7 @@ export function CalendarView({
         label={rangeLabel(mode, anchor)}
         showHidden={showHidden}
         hiddenCount={hiddenCount}
-        onToday={() => onAnchorChange(DEMO_NOW)}
+        onToday={() => onAnchorChange(now())}
         onStep={(step) => onAnchorChange(shiftAnchor(mode, anchor, step))}
         onMode={onModeChange}
         onToggleHidden={() => setShowHidden((value) => !value)}
@@ -268,8 +275,9 @@ export function CalendarView({
         <div className="cal-banner" role="status" data-tone="warning">
           <CloudOff {...ICON} size={16} />
           <p>
-            Sync delayed. Google Calendar hasn’t answered since {DEMO_DAY.syncedAt}, so these are
-            the events saved then.
+            Sync delayed. {delayed?.label ?? 'A calendar'} has not answered
+            {delayed?.since ? ` since ${format(new Date(delayed.since), 'h:mm a')}` : ' yet'}, so
+            these are the events Atlas saved earlier.
           </p>
           <button type="button" className="link" onClick={retry}>
             Try again

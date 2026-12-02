@@ -121,7 +121,7 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   redirect('/login?reset=1')
 }
 
-const OAUTH = ['google', 'microsoft-entra-id'] as const
+const OAUTH = ['google'] as const
 
 export async function oauthSignIn(provider: string, from: string): Promise<void> {
   if (!(OAUTH as readonly string[]).includes(provider)) redirect('/login')

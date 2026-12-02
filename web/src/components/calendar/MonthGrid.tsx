@@ -2,7 +2,10 @@ import { addDays, format, isSameDay, isSameMonth } from 'date-fns'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { CalendarEvent } from '../../data'
 import { eventsOnDate } from '../../layout'
-import { DEMO_NOW } from '../../time'
+import type { TaskView } from '../../taskApi'
+import { now } from '../../time'
+import { dayKey } from '../../useTasksDue'
+import { DeadlineMark } from './DeadlineMark'
 import {
   ConflictFlag,
   HiddenFlag,
@@ -27,11 +30,21 @@ interface MonthGridProps {
   days: Date[]
   events: CalendarEvent[]
   loading: boolean
+  /** Task deadlines by day, from useTasksDue (#122). */
+  deadlines: Map<string, TaskView[]>
   onOpenEvent: (id: string, from: HTMLElement) => void
   onOpenDay: (day: Date) => void
 }
 
-export function MonthGrid({ anchor, days, events, loading, onOpenEvent, onOpenDay }: MonthGridProps) {
+export function MonthGrid({
+  anchor,
+  days,
+  events,
+  loading,
+  deadlines,
+  onOpenEvent,
+  onOpenDay,
+}: MonthGridProps) {
   const [focused, setFocused] = useState(anchor)
   const dayButtons = useRef(new Map<number, HTMLButtonElement>())
 
@@ -49,6 +62,7 @@ export function MonthGrid({ anchor, days, events, loading, onOpenEvent, onOpenDa
   }
 
   const focusDay = days.some((day) => isSameDay(day, focused)) ? focused : anchor
+  const today = now()
 
   return (
     <div className="mg" aria-busy={loading}>
@@ -61,7 +75,7 @@ export function MonthGrid({ anchor, days, events, loading, onOpenEvent, onOpenDa
         {days.map((day) => {
           const dayEvents = loading ? [] : eventsOnDate(events, day)
           const extra = dayEvents.length - MAX_CHIPS
-          const isToday = isSameDay(day, DEMO_NOW)
+          const isToday = isSameDay(day, today)
           return (
             <div
               key={day.getTime()}
@@ -91,6 +105,14 @@ export function MonthGrid({ anchor, days, events, loading, onOpenEvent, onOpenDa
                 <span className="skeleton mg-skeleton" />
               ) : (
                 <ul className="mg-chips">
+                  {deadlines.has(dayKey(day)) && (
+                    <li>
+                      <DeadlineMark
+                        tasks={deadlines.get(dayKey(day))!}
+                        day={format(day, 'MMMM d')}
+                      />
+                    </li>
+                  )}
                   {dayEvents.slice(0, extra > 0 ? MAX_CHIPS - 1 : MAX_CHIPS).map((event) => (
                     <li key={event.id}>
                       <button

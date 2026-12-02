@@ -6,9 +6,9 @@ const MESSAGES: Record<string, string> = {
   AccessDenied: 'You cancelled sign-in. Nothing was saved.',
   OAuthAccountNotLinked:
     'This email already uses another sign-in. Use the one you chose first.',
-  OAuthCallbackError: 'Google or Microsoft didn’t answer as expected. Try again.',
-  OAuthSignin: 'Google or Microsoft didn’t answer as expected. Try again.',
-  Callback: 'Google or Microsoft didn’t answer as expected. Try again.',
+  OAuthCallbackError: 'Google didn’t answer as expected. Try again.',
+  OAuthSignin: 'Google didn’t answer as expected. Try again.',
+  Callback: 'Google didn’t answer as expected. Try again.',
   // Our own codes, from the forms and from /login?error=CredentialsSignin&code=...
   invalid_credentials: 'Incorrect email or password.',
   credentials: 'Incorrect email or password.',

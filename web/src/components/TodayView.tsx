@@ -1,16 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import {
-  eventsOnDay,
-  getVersion,
-  resolveConflict as saveResolution,
-  subscribe,
-  updateEvent,
-} from '../calendarApi'
+import { useMemo, useRef, useState } from 'react'
+import { resolveConflict as saveResolution } from '../calendarApi'
 import type { InboxId } from '../data'
-import { DEMO_NOW } from '../time'
+import { rangeFor } from '../time'
+import { useEvents } from '../useEvents'
 import { useShell } from './AppShell'
 import { Composer } from './Composer'
 import { Inbox, type ConflictChoice } from './Inbox'
@@ -19,10 +14,10 @@ import { Timeline } from './Timeline'
 
 export function TodayView() {
   const router = useRouter()
-  const { notify, inbox, setInbox, doneTasks, setDoneTasks } = useShell()
-  // Today and the calendar read the same store, so a change in one shows in both.
-  const version = useSyncExternalStore(subscribe, getVersion, getVersion)
-  const events = useMemo(() => eventsOnDay(DEMO_NOW), [version])
+  const { notify, inbox, setInbox } = useShell()
+  // Today's real events, from the same place the calendar reads (#11).
+  const today = useMemo(() => rangeFor('day', new Date()), [])
+  const { events } = useEvents(today)
   const [draft, setDraft] = useState('')
   const composerInput = useRef<HTMLInputElement>(null)
 
@@ -40,7 +35,8 @@ export function TodayView() {
 
   const resolveConflict = (choice: ConflictChoice) => {
     const keep = { study: 'study', shift: 'shift', both: null }[choice]
-    saveResolution('study', 'shift', keep)
+    // Demo ids: this card only appears with ?mock= data (#17).
+    void saveResolution('study', 'shift', keep).catch(() => {})
     resolve(
       'conflict',
       {
@@ -52,19 +48,12 @@ export function TodayView() {
   }
 
   const trackBlock = (outcome: string) => {
-    updateEvent('sprint', { status: 'Tracked' })
     resolve('tracking', `Atlas sprint tickets tracked: ${outcome}.`)
   }
 
   const modifyProposal = () => {
     setDraft('Change the Haskell quiz prep blocks: ')
     composerInput.current?.focus()
-  }
-
-  const toggleTask = (id: string) => {
-    setDoneTasks((done) =>
-      done.includes(id) ? done.filter((task) => task !== id) : [...done, id],
-    )
   }
 
   return (
@@ -83,7 +72,7 @@ export function TodayView() {
       </div>
       <div className="today-secondary">
         <Timeline events={events} onOpenCalendar={() => router.push('/calendar')} />
-        <TasksDue done={doneTasks} onToggle={toggleTask} />
+        <TasksDue />
       </div>
     </div>
   )

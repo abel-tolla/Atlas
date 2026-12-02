@@ -2,7 +2,6 @@ import { DrizzleAdapter } from '@auth/drizzle-adapter'
 import NextAuth, { CredentialsSignin } from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 import Google from 'next-auth/providers/google'
-import MicrosoftEntraID from 'next-auth/providers/microsoft-entra-id'
 import { headers } from 'next/headers'
 import { getDb } from './db'
 import { accounts, users, verificationTokens } from './db/schema'
@@ -62,7 +61,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
     pages: { signIn: '/login', error: '/login' },
     providers: [
       Google,
-      MicrosoftEntraID({ authorization: { params: { scope: 'openid profile email' } } }),
+      // Microsoft sign-in comes with a later release (#50). Keep it out of the
+      // list until then: a registered provider is a live /api/auth route.
       Credentials({
         id: 'credentials',
         credentials: { email: {}, password: {} },

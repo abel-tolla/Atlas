@@ -51,6 +51,8 @@ export function useEvents(range: DateRange) {
   return {
     events: current ? (loaded.result?.events ?? []) : [],
     status: current ? loaded.result?.status : undefined,
+    /** Which connection is behind, for the "sync delayed" notice (#72). */
+    delayed: current ? loaded.result?.delayed : undefined,
     error: current ? loaded.error : undefined,
     loading: !current,
     retry: () => {

@@ -197,6 +197,24 @@ describe('forgot and reset password', () => {
     })
   })
 
+  it('signs the user out of every other browser, not just one (US-01)', async () => {
+    const user = await signUpAndVerify()
+    const phone = await createSession(db, user.id, { userAgent: 'phone' }, t0)
+    const laptop = await createSession(db, user.id, { userAgent: 'laptop' }, t0)
+    const library = await createSession(db, user.id, { userAgent: 'library pc' }, t0)
+    // Another person's session must survive the reset.
+    const [other] = await db.insert(users).values({ email: 'other@example.com' }).returning()
+    const otherSession = await createSession(db, other.id, {}, t0)
+
+    await requestPasswordReset(deps(), { email: EMAIL })
+    expect(await resetPassword(deps(), { token: inbox.tokenFor(EMAIL), password: 'a brand new password' })).toEqual({
+      ok: true,
+    })
+
+    for (const id of [phone, laptop, library]) expect(await checkSession(db, id, t0)).toBe(false)
+    expect(await checkSession(db, otherSession, t0)).toBe(true)
+  })
+
   it('keeps the link alive when the new password is too weak', async () => {
     await signUpAndVerify()
     await requestPasswordReset(deps(), { email: EMAIL })

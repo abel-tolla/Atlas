@@ -1,7 +1,10 @@
 // Mock data for the demo. Nothing here comes from a real calendar or model.
-// The day is frozen so the screen always matches the design. The calendar
-// reads these through calendarApi.ts, which is the only file that changes
-// when a real backend exists.
+// The day is frozen on DEMO_NOW so the screens match the design.
+//
+// The app no longer shows this: the calendar reads the database through
+// src/calendarApi.ts. These events are reached with ?mock=… in the address,
+// which is how the empty, delayed, error, slow and stress states are shown
+// (#72, #76). See src/calendarMock.ts.
 
 import { addDays, eachDayOfInterval, format, isSameDay } from 'date-fns'
 import { DEMO_NOW, minutesOfDay, toLocalIso } from './time'
@@ -55,6 +58,8 @@ export interface StoredEvent {
   /** Exclusive end. For all-day events this is midnight after the last day. */
   end: string
   allDay?: boolean
+  /** A deadline is one moment, like a Canvas due date. */
+  kind?: 'event' | 'deadline'
   location?: string
   /** Atlas events only. */
   category?: Category

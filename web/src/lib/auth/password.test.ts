@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkPassword, hashPassword, verifyPassword } from './password'
+import { checkPassword, dummyHash, hashPassword, verifyPassword } from './password'
 
 describe('checkPassword', () => {
   it('needs 8 to 128 characters and nothing else', () => {
@@ -32,5 +32,24 @@ describe('hashPassword and verifyPassword', () => {
 
   it('refuses a malformed stored value instead of throwing', async () => {
     expect(await verifyPassword('anything', 'not-a-hash')).toBe(false)
+  })
+})
+
+describe('dummyHash (the unknown-email path)', () => {
+  // US-01: the messages never reveal whether an email has an account, and neither
+  // may the time. checkCredentials compares against this when there is no user,
+  // so the work must cost exactly what a real wrong password costs.
+  it('is a real scrypt hash with the same cost parameters as a stored one', async () => {
+    const real = await hashPassword('correct horse battery')
+    const dummy = await dummyHash()
+    const params = (h: string) => h.split('$').slice(0, 4).join('$')
+    expect(params(dummy)).toBe(params(real))
+    expect(dummy.split('$')).toHaveLength(6)
+  })
+
+  it('never matches a password someone types, and is the same hash every time', async () => {
+    expect(await dummyHash()).toBe(await dummyHash())
+    expect(await verifyPassword('atlas-dummy-password', await dummyHash())).toBe(true)
+    expect(await verifyPassword('correct horse battery', await dummyHash())).toBe(false)
   })
 })
