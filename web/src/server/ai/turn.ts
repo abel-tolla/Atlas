@@ -7,9 +7,9 @@
 // tool is the only one that writes.
 
 import 'server-only'
-import type Anthropic from '@anthropic-ai/sdk'
+import Anthropic from '@anthropic-ai/sdk'
 import { AiError, type AiToolContext, type AiToolFactory, type ChatStreamEvent } from './contract'
-import { AI_EFFORT, AI_MAX_TOKENS, AI_MODEL, AI_TURN_TIMEOUT_MS, aiClient } from './model'
+import { AI_MAX_TOKENS, AI_MODEL, AI_TURN_TIMEOUT_MS, aiClient } from './model'
 
 /** How many times a turn is re-sent when the model's tool input is unreadable. */
 const MALFORMED_RETRIES = 1
@@ -35,11 +35,6 @@ export interface AssistantTurn {
  */
 export async function* runAssistantTurn(turn: AssistantTurn): AsyncGenerator<ChatStreamEvent> {
   const client = aiClient()
-  if (!client) {
-    yield new AiError('unavailable').event
-    yield { type: 'done' }
-    return
-  }
 
   // A tool may need to tell the user something (a proposal appeared). It is
   // called inside the runner, so it cannot yield; it queues instead and the
@@ -59,15 +54,14 @@ export async function* runAssistantTurn(turn: AssistantTurn): AsyncGenerator<Cha
     {
       model: AI_MODEL,
       max_tokens: AI_MAX_TOKENS,
-      output_config: { effort: AI_EFFORT },
       system: turn.system,
       messages: turn.messages,
       tools: tools.map((tool) => tool.runnable),
-      // A safety classifier can decline; let the server pick a model that
-      // can answer instead of showing the user a dead end.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
       stream: true,
+      // Nothing Anthropic-only goes in here. Ollama serves a subset of this
+      // API: it has no refusal fallbacks, no prompt caching and no
+      // tool_choice, and its effort levels are the model's own names, not
+      // Anthropic's. Sending any of those is a 400 or a silent no-op.
     },
     { signal },
   )
@@ -114,6 +108,19 @@ export async function* runAssistantTurn(turn: AssistantTurn): AsyncGenerator<Cha
         yield new AiError('timeout').event
         break
       }
+      // A request that ran out of time is slow, not missing. The SDK's
+      // timeout subclasses its connection error, so it is ruled out first.
+      if (error instanceof Anthropic.APIConnectionTimeoutError) {
+        yield new AiError('timeout', error).event
+        break
+      }
+      // Ollama is not running, or the host moved. That is the assistant
+      // being unavailable, not failing (#146): the rest of Atlas is fine.
+      if (unreachable(error)) {
+        console.error('[ai] no model at the configured host', error)
+        yield new AiError('unavailable', error).event
+        break
+      }
       // Unreadable tool JSON or a dropped connection: the turn was never
       // appended, so re-sending it does not re-run a completed tool call.
       const retryable = !isApiError(error) && attempt < MALFORMED_RETRIES
@@ -132,4 +139,17 @@ export async function* runAssistantTurn(turn: AssistantTurn): AsyncGenerator<Cha
 
 function isApiError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'status' in error && 'headers' in error
+}
+
+/** No server answered at all, as opposed to a server that said no. */
+function unreachable(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  if ('status' in error && error.status !== undefined) return false // it answered
+  const cause = 'cause' in error ? error.cause : null
+  const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
+  if (error instanceof Anthropic.APIConnectionTimeoutError) return false
+  return (
+    error instanceof Anthropic.APIConnectionError ||
+    ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ECONNRESET'].includes(code)
+  )
 }
