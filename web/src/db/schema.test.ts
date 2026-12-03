@@ -107,6 +107,7 @@ describe('migrations', () => {
     // Drizzle keeps its own bookkeeping table in a separate "drizzle" schema.
     // The Login epic adds accounts, auth_sessions, email_tokens, rate_limits and verification_tokens.
     // The Tasks epic adds tasks (#119), and work blocks add two more.
+    // The assistant adds proposals, the only table it may write to (#148).
     expect(result.rows.map((r) => r.table_name)).toEqual([
       'accounts',
       'acknowledged_conflicts',
@@ -116,6 +117,7 @@ describe('migrations', () => {
       'event_history',
       'event_overrides',
       'events',
+      'proposals',
       'rate_limits',
       'source_calendars',
       'sync_runs',

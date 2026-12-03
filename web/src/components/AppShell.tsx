@@ -24,6 +24,8 @@ const TOAST_MS = 4000
 
 interface Shell {
   notify: (message: string) => void
+  /** The signed-in user, for anything that needs their time zone (F-37). */
+  user: CurrentUser
   /** Demo state that lives across pages, as it did before routes existed. */
   inbox: InboxId[]
   setInbox: Dispatch<SetStateAction<InboxId[]>>
@@ -68,7 +70,7 @@ export function AppShell({ children, user }: { children: ReactNode; user: Curren
   }, [user.timeZone])
 
   return (
-    <ShellContext.Provider value={{ notify, inbox, setInbox }}>
+    <ShellContext.Provider value={{ notify, user, inbox, setInbox }}>
       <div className="app">
         <Sidebar view={view} user={user} />
         <main className="main">

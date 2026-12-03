@@ -384,13 +384,26 @@ const log = (
   hid?: string,
 ) => db.insert(eventHistory).values({ userId, kind, eventIds, summary, hid: hid ?? null })
 
+/** No event has this id, so a range nobody has saved yet excludes nothing. */
+const NO_EVENT = '00000000-0000-0000-0000-000000000000'
+
 /**
- * The events this one clashes with (#90). All-day, hidden and
+ * The events a span of time clashes with (#90). All-day, hidden and
  * overlap-friendly events never clash, a deadline has no length to clash
  * with, and pairs the user called fine are left out.
+ *
+ * Leave `id` out to ask about a time nothing occupies yet. That is what
+ * the assistant needs: free slots have no event to exclude, and a proposal
+ * has to be checked against the calendar before approval creates anything
+ * (#151).
  */
-async function overlapping(db: Database, userId: string, event: { id: string; startsAt: Date; endsAt: Date; allDay: boolean }) {
+export async function overlapsWith(
+  db: Database,
+  userId: string,
+  event: { id?: string; startsAt: Date; endsAt: Date; allDay?: boolean },
+) {
   if (event.allDay || event.endsAt <= event.startsAt) return []
+  const id = event.id ?? NO_EVENT
   const rows = await db
     .select({ id: events.id, title: events.title })
     .from(events)
@@ -400,11 +413,11 @@ async function overlapping(db: Database, userId: string, event: { id: string; st
       or(
         and(
           eq(acknowledgedConflicts.eventA, events.id),
-          eq(acknowledgedConflicts.eventB, event.id),
+          eq(acknowledgedConflicts.eventB, id),
         ),
         and(
           eq(acknowledgedConflicts.eventB, events.id),
-          eq(acknowledgedConflicts.eventA, event.id),
+          eq(acknowledgedConflicts.eventA, id),
         ),
       ),
     )
@@ -413,7 +426,7 @@ async function overlapping(db: Database, userId: string, event: { id: string; st
         eq(events.userId, userId),
         isNull(events.deletedAt),
         isNull(acknowledgedConflicts.eventA),
-        sql`${events.id} <> ${event.id}`,
+        sql`${events.id} <> ${id}`,
         eq(events.allDay, false),
         sql`${events.endsAt} > ${events.startsAt}`,
         sql`${events.startsAt} < ${event.endsAt}`,
@@ -437,7 +450,7 @@ async function readOne(db: Database, userId: string, id: string): Promise<Calend
 
 async function result(db: Database, userId: string, id: string): Promise<WriteResult> {
   const event = await readOne(db, userId, id)
-  const clashes = await overlapping(db, userId, {
+  const clashes = await overlapsWith(db, userId, {
     id,
     startsAt: new Date(event.startsAt),
     endsAt: new Date(event.endsAt),

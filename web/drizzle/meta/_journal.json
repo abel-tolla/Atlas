@@ -43,6 +43,13 @@
       "when": 1796277520745,
       "tag": "0005_ical_auth_type",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796281357260,
+      "tag": "0006_proposals",
+      "breakpoints": true
     }
   ]
 }

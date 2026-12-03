@@ -30,6 +30,7 @@ import {
   createEvent,
   deleteEvent,
   loadCalendar,
+  overlapsWith,
   resolveConflict,
   setLocal,
   updateEvent,
@@ -1161,6 +1162,37 @@ describe('overlaps and the conflict decision (#90, #93)', () => {
     expect(kinds.some((k) => k.includes('_'))).toBe(false)
     expect(payload.history.every((h) => h.at.endsWith('Z'))).toBe(true)
     expect(payload.history.some((h) => h.eventIds.includes(a.event.id))).toBe(true)
+  })
+
+  // The assistant has to ask about time nothing occupies yet: a free slot
+  // has no event to exclude, and a proposal is checked before approval
+  // creates anything (#151, #155).
+
+  it('finds the clash for a span of time that has no event yet', async () => {
+    await atlas(maya, 'Seminar', 14)
+    const clashes = await overlapsWith(db, maya, {
+      startsAt: new Date(MONDAY.getTime() + 14.5 * HOUR),
+      endsAt: new Date(MONDAY.getTime() + 15.5 * HOUR),
+    })
+    expect(clashes.map((c) => c.title)).toEqual(['Seminar'])
+  })
+
+  it('calls a free span of time clear', async () => {
+    await atlas(maya, 'Seminar', 14)
+    const clashes = await overlapsWith(db, maya, {
+      startsAt: new Date(MONDAY.getTime() + 16 * HOUR),
+      endsAt: new Date(MONDAY.getTime() + 17 * HOUR),
+    })
+    expect(clashes).toEqual([])
+  })
+
+  it('never reports another user as busy', async () => {
+    await atlas(daniel, 'Daniel is busy', 14)
+    const clashes = await overlapsWith(db, maya, {
+      startsAt: new Date(MONDAY.getTime() + 14 * HOUR),
+      endsAt: new Date(MONDAY.getTime() + 15 * HOUR),
+    })
+    expect(clashes).toEqual([])
   })
 })
 
