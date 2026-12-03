@@ -272,3 +272,54 @@ describe('connecting a link', async () => {
     expect(error?.message).not.toContain('calendar.google.com')
   })
 })
+
+const OUTLOOK = [
+  'BEGIN:VCALENDAR',
+  'METHOD:PUBLISH',
+  'PRODID:Microsoft Exchange Server 2010',
+  'VERSION:2.0',
+  'X-WR-CALNAME:Work',
+  'BEGIN:VTIMEZONE',
+  'TZID:Eastern Standard Time',
+  'BEGIN:STANDARD',
+  'DTSTART:16010101T020000',
+  'TZOFFSETFROM:-0400',
+  'TZOFFSETTO:-0500',
+  'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=11',
+  'END:STANDARD',
+  'BEGIN:DAYLIGHT',
+  'DTSTART:16010101T020000',
+  'TZOFFSETFROM:-0500',
+  'TZOFFSETTO:-0400',
+  'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=2SU;BYMONTH=3',
+  'END:DAYLIGHT',
+  'END:VTIMEZONE',
+  'BEGIN:VEVENT',
+  'UID:040000008200E00074C5B7101A82E008',
+  'DTSTART;TZID=Eastern Standard Time:20261203T090000',
+  'DTEND;TZID=Eastern Standard Time:20261203T093000',
+  'SUMMARY:Sprint review',
+  'END:VEVENT',
+  // A feed that names a zone it never defines: the worst case.
+  'BEGIN:VEVENT',
+  'UID:undefined-zone',
+  'DTSTART;TZID=Pacific Standard Time:20261204T090000',
+  'DTEND;TZID=Pacific Standard Time:20261204T100000',
+  'SUMMARY:Undefined zone',
+  'END:VEVENT',
+  'END:VCALENDAR',
+].join('\r\n')
+
+describe('an Outlook feed', () => {
+  const events = parseIcs(OUTLOOK, WINDOW).events
+
+  it('reads a Windows time-zone name, which is what Outlook sends', () => {
+    // 9:00 Eastern in December is 14:00 UTC.
+    expect(events.find((e) => e.summary === 'Sprint review')?.startsAt.toISOString()).toBe('2026-12-03T14:00:00.000Z')
+  })
+
+  it('reads a zone the feed never defines as UTC', () => {
+    // Nothing better is possible, and a wrong hour beats a lost event.
+    expect(events.find((e) => e.summary === 'Undefined zone')?.startsAt.toISOString()).toBe('2026-12-04T09:00:00.000Z')
+  })
+})

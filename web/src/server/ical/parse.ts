@@ -46,6 +46,8 @@ function component(text: string): ICAL.Component {
   try {
     const calendar = new ICAL.Component(ICAL.parse(text))
     // Times written with a named time zone need that zone registered first.
+    // The name can be anything the feed likes, such as Outlook's "Eastern
+    // Standard Time". A zone the feed never defines is read as UTC.
     for (const zone of calendar.getAllSubcomponents('vtimezone')) ICAL.TimezoneService.register(zone)
     return calendar
   } catch (error) {
