@@ -1,8 +1,7 @@
-import { ArrowUp, Sparkles, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { FALLBACK_ANSWER, SUGGESTIONS } from '../data'
-
-const REPLY_DELAY_MS = 700
+import { ArrowUp, Sparkles } from 'lucide-react'
+import { type FormEvent, type RefObject } from 'react'
+import { SUGGESTIONS } from '../data'
+import { useShell } from './AppShell'
 
 interface ComposerProps {
   draft: string
@@ -11,32 +10,17 @@ interface ComposerProps {
 }
 
 export function Composer({ draft, onDraftChange, inputRef }: ComposerProps) {
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const { openAssistant } = useShell()
 
-  useEffect(() => () => clearTimeout(timer.current), [])
-
+  // The assistant answers in its own panel. If it could not take the text
+  // (a turn is already running), the draft stays so nothing is lost.
   const ask = (text: string) => {
-    clearTimeout(timer.current)
-    setQuestion(text)
-    setAnswer('')
-    onDraftChange('')
-    timer.current = setTimeout(() => {
-      const match = SUGGESTIONS.find((s) => s.question === text)
-      setAnswer(match?.answer ?? FALLBACK_ANSWER)
-    }, REPLY_DELAY_MS)
+    if (openAssistant(text)) onDraftChange('')
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (draft.trim()) ask(draft.trim())
-  }
-
-  const closeAnswer = () => {
-    clearTimeout(timer.current)
-    setQuestion('')
-    setAnswer('')
   }
 
   return (
@@ -61,23 +45,6 @@ export function Composer({ draft, onDraftChange, inputRef }: ComposerProps) {
           <ArrowUp size={18} strokeWidth={2.1} absoluteStrokeWidth aria-hidden />
         </button>
       </form>
-
-      {question && (
-        <div className="answer card" aria-live="polite">
-          <div>
-            <p className="answer-question">{question}</p>
-            <p className="answer-text">{answer || 'Thinking...'}</p>
-          </div>
-          <button
-            type="button"
-            className="answer-close"
-            aria-label="Close answer"
-            onClick={closeAnswer}
-          >
-            <X size={16} strokeWidth={1.75} absoluteStrokeWidth aria-hidden />
-          </button>
-        </div>
-      )}
 
       <div className="suggestions">
         {SUGGESTIONS.map((suggestion) => (

@@ -17,6 +17,8 @@ import { saveTimeZone } from '../lib/auth/actions'
 import type { CurrentUser } from '../lib/auth/current-user'
 import { now } from '../time'
 import { useTheme } from '../useTheme'
+import { AssistantBubble } from './assistant/AssistantBubble'
+import { useAssistant, type Assistant } from './assistant/useAssistant'
 import { Header } from './Header'
 import { Sidebar, viewFor } from './Sidebar'
 
@@ -29,6 +31,14 @@ interface Shell {
   /** Demo state that lives across pages, as it did before routes existed. */
   inbox: InboxId[]
   setInbox: Dispatch<SetStateAction<InboxId[]>>
+  /** The assistant's thread. It lives here so it survives moving between pages. */
+  assistant: Assistant
+  /**
+   * Open the assistant, and send `text` as the next message when given.
+   * Returns false when the text was not sent (empty, or a turn is running),
+   * so the caller keeps what the user typed.
+   */
+  openAssistant: (text?: string) => boolean
 }
 
 const ShellContext = createContext<Shell | null>(null)
@@ -45,8 +55,15 @@ export function AppShell({ children, user }: { children: ReactNode; user: Curren
   const { theme, toggleTheme } = useTheme()
   const [toast, setToast] = useState('')
   const [inbox, setInbox] = useState(INBOX)
+  const assistant = useAssistant()
+  const [assistantOpen, setAssistantOpen] = useState(false)
   const notify = useCallback((message: string) => setToast(message), [])
   const view = viewFor(pathname)
+  const hasPanel = view === 'Calendar' || view === 'Schedule'
+  const openAssistant = (text?: string) => {
+    setAssistantOpen(true)
+    return text === undefined ? true : assistant.send(text)
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -70,13 +87,19 @@ export function AppShell({ children, user }: { children: ReactNode; user: Curren
   }, [user.timeZone])
 
   return (
-    <ShellContext.Provider value={{ notify, user, inbox, setInbox }}>
+    <ShellContext.Provider value={{ notify, user, inbox, setInbox, assistant, openAssistant }}>
       <div className="app">
         <Sidebar view={view} user={user} />
         <main className="main">
           <Header title={view} date={format(now(), 'EEEE, MMMM d')} theme={theme} onToggleTheme={toggleTheme} />
           {children}
         </main>
+        <AssistantBubble
+          assistant={assistant}
+          open={assistantOpen}
+          onOpenChange={setAssistantOpen}
+          withPanel={hasPanel}
+        />
         {toast && (
           <div className="toast" role="status">
             {toast}
