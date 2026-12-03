@@ -43,6 +43,30 @@ const PROVIDERS: CardSpec[] = [
     unit: ['deadline', 'deadlines'],
     Form: CanvasConnectForm,
   },
+  {
+    provider: 'google',
+    title: 'Google Calendar',
+    tagline: 'Your Google events',
+    legend: 'Calendars to show',
+    unit: ['event', 'events'],
+    Form: (props) => (
+      <FeedConnectForm
+        {...props}
+        endpoint="/api/connect/google"
+        title="Google Calendar"
+        unit={['event', 'events']}
+        fieldLabel="Secret address in iCal format"
+        placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics"
+        steps={
+          <>
+            <li>In Google Calendar, open <strong>Settings</strong>, then <strong>Settings for my calendars</strong>.</li>
+            <li>Choose the calendar, then <strong>Integrate calendar</strong>.</li>
+            <li>Copy the <strong>Secret address in iCal format</strong> and paste it below.</li>
+          </>
+        }
+      />
+    ),
+  },
 ]
 
 /** Settings → Connections: connect a calendar, pick what shows, sync (#190, #191, #214). */
