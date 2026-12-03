@@ -67,6 +67,30 @@ const PROVIDERS: CardSpec[] = [
       />
     ),
   },
+  {
+    provider: 'microsoft',
+    title: 'Outlook',
+    tagline: 'Your work meetings',
+    legend: 'Calendars to show',
+    unit: ['event', 'events'],
+    Form: (props) => (
+      <FeedConnectForm
+        {...props}
+        endpoint="/api/connect/microsoft"
+        title="Outlook"
+        unit={['event', 'events']}
+        fieldLabel="Published calendar link (ICS)"
+        placeholder="https://outlook.office365.com/owa/calendar/…/reachcalendar.ics"
+        steps={
+          <>
+            <li>In Outlook on the web, open <strong>Settings</strong>, then <strong>Calendar</strong>, then <strong>Shared calendars</strong>.</li>
+            <li>Under <strong>Publish a calendar</strong>, choose your calendar and “Can view all details”, then select <strong>Publish</strong>.</li>
+            <li>Copy the <strong>ICS</strong> link, not the HTML link, and paste it below.</li>
+          </>
+        }
+      />
+    ),
+  },
 ]
 
 /** Settings → Connections: connect a calendar, pick what shows, sync (#190, #191, #214). */
