@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { now, type CalendarMode } from '../../time'
 import { useShell } from '../AppShell'
+import { AssistantPanel } from '../assistant/AssistantPanel'
 import { CalendarView } from './CalendarView'
 
 const MODES: CalendarMode[] = ['day', 'week', 'month']
@@ -76,13 +77,16 @@ export function CalendarPage() {
   }
 
   return (
-    <CalendarView
-      mode={position.view ?? 'week'}
-      anchor={position.anchor}
-      onModeChange={(view) => update({ view })}
-      onAnchorChange={(anchor) => update({ anchor })}
-      onNotify={notify}
-      onConnect={() => router.push('/settings')}
-    />
+    <div className="with-assistant">
+      <CalendarView
+        mode={position.view ?? 'week'}
+        anchor={position.anchor}
+        onModeChange={(view) => update({ view })}
+        onAnchorChange={(anchor) => update({ anchor })}
+        onNotify={notify}
+        onConnect={() => router.push('/settings')}
+      />
+      <AssistantPanel />
+    </div>
   )
 }

@@ -2816,3 +2816,238 @@ img.avatar {
   justify-content: center;
   margin: 0 4px 4px;
 }
+
+/* AI chat */
+
+/* Calendar or Schedule with the assistant beside it. The first column is
+   minmax(0, 1fr), so opening or collapsing the panel resizes the grid
+   without overflow. */
+.with-assistant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.assistant-panel {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  height: calc(100dvh - 2 * var(--space-4));
+  overflow: hidden;
+}
+
+.assistant-panel[data-collapsed='true'] {
+  width: 52px;
+  height: auto;
+  align-items: center;
+}
+
+.assistant-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+}
+
+.assistant-panel[data-collapsed='true'] .assistant-head {
+  padding: var(--space-2);
+}
+
+.assistant-head h2 {
+  font-size: var(--text-base);
+}
+
+.assistant-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.assistant-thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.assistant-empty {
+  margin: auto;
+  max-width: 24ch;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.assistant-message {
+  max-width: 88%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-base);
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assistant-message[data-role='user'] {
+  align-self: flex-end;
+  color: var(--on-brand);
+  background: var(--brand);
+}
+
+.assistant-message[data-role='assistant'] {
+  align-self: flex-start;
+  background: var(--control);
+}
+
+.assistant-working {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.assistant-error {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-md);
+  background: var(--control);
+}
+
+.assistant-form {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.assistant-form input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--ink);
+  background: var(--surface-solid);
+}
+
+.assistant-form input::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.assistant-form .btn {
+  height: 36px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+}
+
+/* Floating bubble and the sidebar it opens into. */
+.assistant-dock {
+  display: contents;
+}
+
+.assistant-bubble {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--on-orb);
+  background: linear-gradient(135deg, var(--orb-start), var(--brand));
+  box-shadow: var(--shadow-3);
+}
+
+.assistant-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: var(--assistant-width, 400px);
+  max-width: 100vw;
+  height: 100dvh;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-3);
+  animation: assistant-in 0.2s ease-out;
+}
+
+@keyframes assistant-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* The left edge is the drag handle. */
+.assistant-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.assistant-resize:hover {
+  background: var(--control);
+}
+
+/* Narrow screens: no panel beside the calendar, and the sidebar fills the screen. */
+@media (max-width: 1100px) {
+  .with-assistant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assistant-panel {
+    display: none;
+  }
+}
+
+/* Wide screens: a screen with a panel does not also get a bubble. */
+@media (min-width: 1101px) {
+  .assistant-dock[data-with-panel='true'] {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .assistant-sidebar {
+    width: 100vw;
+    border-radius: 0;
+  }
+
+  .assistant-resize {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-sidebar {
+    animation: none;
+  }
+}
