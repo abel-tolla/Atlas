@@ -1,4 +1,5 @@
 import { createCanvasAdapter } from '../canvas/adapter'
+import { createIcalAdapter } from '../ical/adapter'
 import type { Provider, ProviderAdapter } from './types'
 
 /**
@@ -8,4 +9,5 @@ import type { Provider, ProviderAdapter } from './types'
  */
 export const adapters: Partial<Record<Provider, ProviderAdapter>> = {
   canvas: createCanvasAdapter(),
+  microsoft: createIcalAdapter(),
 }
