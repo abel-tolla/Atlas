@@ -252,15 +252,10 @@ export const TASKS: Task[] = [
   { id: 'reading', title: 'CS 455 ch. 3 reading', meta: 'Due Thu  ·  1.5 h', tag: { kind: 'source', label: 'Canvas', source: 'canvas' } },
 ]
 
-export const PROPOSED_BLOCKS = [
-  'Thu 4:00 - 5:00 PM',
-  'Fri 2:00 - 3:00 PM',
-  'Sat 10:00 - 11:00 AM',
-]
-
 export type InboxId = 'proposal' | 'conflict' | 'tracking' | 'connection'
 
-export const INBOX: InboxId[] = ['proposal', 'conflict', 'tracking', 'connection']
+// 'proposal' is still an InboxId, but proposals are real now: see /api/proposals.
+export const INBOX: InboxId[] = ['conflict', 'tracking', 'connection']
 
 // Canned answers stand in for the AI, which needs a backend.
 export const SUGGESTIONS: { question: string; answer: string }[] = [

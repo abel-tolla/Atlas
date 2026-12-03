@@ -1,70 +1,74 @@
-import { CalendarX, Check, Sparkles, Unplug } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { PROPOSED_BLOCKS, type InboxId } from '../data'
+import { CalendarX, Check, Unplug } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import type { InboxId } from '../data'
+import type { ProposalView } from '../server/ai/proposal'
+import { ProposalCard } from './assistant/ProposalCard'
 
 export type ConflictChoice = 'study' | 'shift' | 'both'
 
 interface InboxProps {
+  /** The demo items. 'proposal' is ignored: real proposals come from the server. */
   items: InboxId[]
-  onApprove: () => void
-  onModify: () => void
-  onDismiss: () => void
+  /** No longer used. TodayView still passes them until it is updated. */
+  onApprove?: () => void
+  onModify?: () => void
+  onDismiss?: () => void
   onResolveConflict: (choice: ConflictChoice) => void
   onTrack: (outcome: string) => void
   onReconnect: () => void
 }
 
 export function Inbox({
-  items,
-  onApprove,
-  onModify,
-  onDismiss,
+  items: demoItems,
   onResolveConflict,
   onTrack,
   onReconnect,
 }: InboxProps) {
+  // What the assistant suggested and the user has not decided on yet.
+  const [proposals, setProposals] = useState<ProposalView[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/proposals', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : { proposals: [] }))
+      .catch(() => ({ proposals: [] }))
+      .then((body: { proposals: ProposalView[] }) => {
+        if (!cancelled) setProposals(body.proposals)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const items = demoItems.filter((item) => item !== 'proposal')
+  const total = items.length + (proposals?.length ?? 0)
+
   return (
     <section aria-labelledby="inbox-heading">
       <div className="inbox-head">
         <h2 id="inbox-heading">Inbox</h2>
-        {items.length > 0 && (
-          <span className="inbox-count" aria-label={`${items.length} items`}>
-            {items.length}
+        {total > 0 && (
+          <span className="inbox-count" aria-label={`${total} items`}>
+            {total}
           </span>
         )}
         <span className="inbox-grouping">Grouped by type</span>
       </div>
 
-      {items.length === 0 && (
+      {proposals !== null && total === 0 && (
         <p className="inbox-empty card">You are all caught up.</p>
       )}
 
       <div className="inbox-list">
-        {items.includes('proposal') && (
-          <Item
-            tone="ai"
-            icon={<Sparkles size={20} strokeWidth={1.75} absoluteStrokeWidth aria-hidden />}
-            label="AI proposal"
-            title="Haskell quiz prep: 3 work blocks"
-          >
-            <ul className="block-chips">
-              {PROPOSED_BLOCKS.map((block) => (
-                <li key={block}>{block}</li>
-              ))}
-            </ul>
-            <div className="item-actions">
-              <button type="button" className="btn btn--primary" onClick={onApprove}>
-                Approve
-              </button>
-              <button type="button" className="btn" onClick={onModify}>
-                Modify
-              </button>
-              <button type="button" className="btn btn--text" onClick={onDismiss}>
-                Dismiss
-              </button>
-            </div>
-          </Item>
-        )}
+        {proposals?.map((proposal) => (
+          <ProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            onDone={(id) => setProposals((list) => list?.filter((p) => p.id !== id) ?? null)}
+            onChange={(next) =>
+              setProposals((list) => list?.map((p) => (p.id === next.id ? next : p)) ?? null)
+            }
+          />
+        ))}
 
         {items.includes('conflict') && (
           <Item

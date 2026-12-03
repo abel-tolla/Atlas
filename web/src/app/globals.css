@@ -3050,4 +3050,48 @@ img.avatar {
   .assistant-sidebar {
     animation: none;
   }
+/* AI proposals */
+.proposal-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.proposal-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+.proposal-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.proposal-edit input {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--grid-line);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+}
+
+.proposal-edit input:first-child {
+  flex: 1 1 140px;
+}
+
+.proposal-error {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--danger-ink);
 }
