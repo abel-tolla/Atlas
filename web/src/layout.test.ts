@@ -106,9 +106,11 @@ describe('eventsOnDate', () => {
 // A Canvas assignment is stored as a moment: its start and its end are the
 // same, and it carries kind: 'deadline'. For a student whose zone puts that
 // moment at 00:00, it used to be drawn on no day at all, so 66 real
-// assignments were missing. It now goes in the strip above the hours, which
-// is where a thing with no length belongs and where nobody has to scroll to
-// find it.
+// assignments were missing. A midnight one now goes in the strip above the
+// hours, where nobody has to scroll 23 hours to find it.
+//
+// A deadline that has an hour of its own, like a quiz due at 5 PM, is drawn
+// at that hour instead, because that is where a student looks for it.
 //
 // These fixtures carry `kind`, because the real ones do (calendarApi.ts maps
 // it from the DTO). Without it they would go down the plain-event path and
@@ -137,10 +139,30 @@ describe('a deadline belongs to its day, in the strip above the hours', () => {
     expect(rows).toBe(1)
   })
 
-  it('keeps a deadline off the hour canvas, whatever time it is due', () => {
-    const dues = [deadline('midnight', nov(4, '00:00')), deadline('tonight', nov(4, '23:59'))]
-    expect(layoutDay(dues, nov4).placed, 'a moment has no height to draw').toEqual([])
-    expect(layoutDay(dues, nov4).collapsed).toEqual([])
+  it('keeps a midnight deadline off the hour canvas', () => {
+    const dues = [deadline('midnight', nov(4, '00:00'))]
+    expect(layoutDay(dues, nov4).placed, 'it belongs in the strip, not 23 hours up').toEqual([])
+    expect(layoutAllDay(dues, [nov4]).bars).toHaveLength(1)
+  })
+
+  it('draws a deadline with an hour of its own at that hour', () => {
+    const due = deadline('quiz', nov(4, '17:00'))
+    const { placed } = layoutDay([due], nov4)
+    expect(placed).toHaveLength(1)
+    // 17:00 is 1020 minutes into the day. A moment has no length, so it gets
+    // the same minimum height as any very short event.
+    expect(placed[0]).toMatchObject({ top: 17 * 60, height: 20, col: 0, cols: 1 })
+    expect(layoutAllDay([due], [nov4]).bars, 'and not in the strip as well').toEqual([])
+  })
+
+  it('shares the width when a deadline and a meeting fall at the same time', () => {
+    const together = [ev('standup', '17:00', '17:30'), deadline('quiz', nov(4, '17:00'))]
+    const { placed } = layoutDay(together, nov4)
+    expect(placed).toHaveLength(2)
+    expect(placed.map((p) => [p.event.id, p.col, p.cols])).toEqual([
+      ['standup', 0, 2],
+      ['quiz', 1, 2],
+    ])
   })
 
   it('keeps a midnight deadline out of the days on either side', () => {
@@ -155,10 +177,12 @@ describe('a deadline belongs to its day, in the strip above the hours', () => {
   it('puts a 23:59 deadline and the next midnight on their own days, never both', () => {
     const both = [deadline('tonight', nov(4, '23:59')), deadline('tomorrow', nov(5, '00:00'))]
 
+    // The midnight one is a bar on its own day. The 23:59 one is on the hour
+    // canvas of the 4th, at the last minute of that day, and nowhere else.
     const { bars } = layoutAllDay(both, week)
-    const byId = Object.fromEntries(bars.map((b) => [b.event.id, b]))
-    expect(byId.tonight).toMatchObject({ start: 2, span: 1 })
-    expect(byId.tomorrow).toMatchObject({ start: 3, span: 1 })
+    expect(bars.map((b) => [b.event.id, b.start, b.span])).toEqual([['tomorrow', 3, 1]])
+    expect(layoutDay(both, nov4).placed.map((p) => p.event.id)).toEqual(['tonight'])
+    expect(layoutDay(both, nov5).placed).toEqual([])
 
     // And the month grid agrees, because it reads the same two strings.
     expect(eventsOnDate(both, nov4).map((e) => e.id)).toEqual(['tonight'])
@@ -177,7 +201,7 @@ describe('a deadline belongs to its day, in the strip above the hours', () => {
   })
 
   it('stacks deadlines that fall on the same day, one row each', () => {
-    const dues = Array.from({ length: 8 }, (_, i) => deadline(`due-${i}`, nov(4, '23:59')))
+    const dues = Array.from({ length: 8 }, (_, i) => deadline(`due-${i}`, nov(4, '00:00')))
     const { bars, rows } = layoutAllDay(dues, week)
     expect(bars).toHaveLength(8)
     expect(new Set(bars.map((b) => b.row)).size, 'eight rows, so none covers another').toBe(8)

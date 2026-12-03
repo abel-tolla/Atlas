@@ -339,6 +339,7 @@ export function TimeGrid({
                       type="button"
                       className={eventClass('cal-event', event)}
                       data-source={event.source}
+                      data-deadline={event.kind === 'deadline' ? '' : undefined}
                       data-event-id={event.id}
                       data-movable={event.readOnly ? undefined : ''}
                       data-dragging={dragging ? '' : undefined}

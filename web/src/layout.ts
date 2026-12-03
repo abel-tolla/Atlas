@@ -13,13 +13,24 @@ interface Timed {
   kind?: 'event' | 'deadline'
 }
 
+/** Local midnight, the time Canvas gives a due date that carries no hour. */
+const atLocalMidnight = (iso: string) => {
+  const at = parseISO(iso)
+  return at.getHours() === 0 && at.getMinutes() === 0
+}
+
 /**
- * Events that belong in the strip above the hours: all-day events, and
- * deadlines. A deadline has no length, so an hour canvas would draw it as a
- * sliver at its minute, and a due date at midnight would sit 23 hours above
- * the part of the day anybody is looking at.
+ * Events that belong in the strip above the hours: all-day events, and a
+ * deadline due at midnight. Such a deadline on the hour canvas would sit 23
+ * hours above the part of the day anybody is looking at, and for a student
+ * whose zone puts every Canvas due date at 00:00 that is every one of them.
+ *
+ * A deadline with an hour of its own, like 5 PM, is drawn at that hour, where
+ * the student expects to find it. It has no length, so layoutDay gives it the
+ * same minimum height it gives any very short event.
  */
-const isBar = (e: Timed) => Boolean(e.allDay) || e.kind === 'deadline'
+const isBar = (e: Timed) =>
+  Boolean(e.allDay) || (e.kind === 'deadline' && atLocalMidnight(e.start))
 
 export interface Placed<E> {
   event: E

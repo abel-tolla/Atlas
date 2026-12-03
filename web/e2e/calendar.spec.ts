@@ -826,3 +826,51 @@ test('the calendar routes answer with a message, never a database error (#51)', 
   await timeGridReady(page)
   await expect(calendar(page).locator('[data-event-id]').filter({ hasText: 'Hijacked' })).toHaveCount(0)
 })
+
+// A Canvas assignment due at an hour of its own is drawn at that hour, beside
+// whatever else is there. Only an all-day or midnight due date goes in the
+// strip above the hours, where it cannot be 23 hours out of view.
+test('a timed deadline sits at its hour and shares the width (#92)', async ({ page }) => {
+  const { db, close } = openDb()
+  const quiz = unique('Quiz 11')
+  const meeting = unique('Team sync')
+  const allDay = unique('Project 6')
+  try {
+    await clearCalendar(db)
+    await seedSyncedEvents(db, 'canvas', [
+      { title: quiz, startsAt: todayAt(17), kind: 'deadline', courseName: 'CS-463-001' },
+      { title: unique('Homework 9'), startsAt: todayAt(19), kind: 'deadline' },
+      { title: unique('PA6'), startsAt: todayAt(19), kind: 'deadline' },
+      { title: allDay, startsAt: todayAt(0), kind: 'deadline', allDay: true },
+    ])
+    await seedSyncedEvents(db, 'google', [
+      { title: meeting, startsAt: todayAt(17), endsAt: todayAt(18) },
+      { title: unique('Study group'), startsAt: todayAt(19), endsAt: todayAt(20) },
+    ])
+
+    await page.goto('/calendar')
+    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Day' }).click()
+    await timeGridReady(page)
+
+    // The deadline is on the hour canvas, not in the strip, and it names 5 PM.
+    const due = calendar(page).locator('.cal-event').filter({ hasText: quiz })
+    await expect(due).toHaveCount(1)
+    await expect(due).toContainText('5 PM')
+    await expect(calendar(page).locator('.cal-bar').filter({ hasText: quiz })).toHaveCount(0)
+
+    // It shares the width with the meeting at the same time: each half, side by side.
+    const box = await due.boundingBox()
+    const beside = await calendar(page).locator('.cal-event').filter({ hasText: meeting }).boundingBox()
+    expect(box && beside).toBeTruthy()
+    expect(Math.abs(box!.y - beside!.y), 'both start at 5 PM').toBeLessThan(2)
+    expect(box!.x).toBeGreaterThan(beside!.x)
+
+    // An all-day due date still belongs in the strip above the hours.
+    await expect(calendar(page).locator('.cal-bar').filter({ hasText: allDay })).toHaveCount(1)
+
+    // Three at one time still fold into the badge.
+    await expect(calendar(page).getByRole('button', { name: /more overlapping events/ })).toBeVisible()
+  } finally {
+    await close()
+  }
+})
