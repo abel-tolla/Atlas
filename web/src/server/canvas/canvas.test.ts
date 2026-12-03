@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { ProviderUnavailableError, ReauthRequiredError, type RemoteCalendar } from '../sync/types'
 import { FEED_REJECTED, TOKEN_REJECTED, fetchAssignments, fetchCourses, fetchFeed, fetchSelf } from './api'
 import { createCanvasAdapter } from './adapter'
-import { FeedFormatError, parseCanvasFeed } from './feed'
-import { FEED, FEED_URL, SCHOOL, fakeCanvas, json, text } from './fixtures'
-import { NetworkError, UnsafeAddressError, checkAddress, httpsGet, isPublicAddress } from './http'
+import { parseCanvasFeed } from './feed'
+import { FEED, FEED_URL, SCHOOL, courseFeed, fakeCanvas, json, text } from './fixtures'
+import { FeedFormatError } from '../ical/parse'
+import { NetworkError, UnsafeAddressError, checkAddress, httpsGet, isPublicAddress } from '../ical/http'
 
 const window = { from: new Date('2026-09-01T00:00:00Z'), to: new Date('2027-05-01T00:00:00Z') }
 const cs321: RemoteCalendar = { externalId: 'course_321', name: 'CS 321', kind: 'course' }
@@ -60,7 +61,7 @@ describe('address safety (SSRF)', () => {
 })
 
 describe('reading a Canvas feed', () => {
-  const feed = parseCanvasFeed(FEED)
+  const feed = parseCanvasFeed(FEED, window)
   const all = [...feed.assignments.values()].flat()
   const byId = Object.fromEntries(all.map((e) => [e.externalId, e]))
 
@@ -112,7 +113,41 @@ describe('reading a Canvas feed', () => {
   })
 
   it('refuses something that isn’t a calendar', () => {
-    expect(() => parseCanvasFeed('<html>Log in to Canvas</html>')).toThrow(FeedFormatError)
+    expect(() => parseCanvasFeed('<html>Log in to Canvas</html>', window)).toThrow(FeedFormatError)
+  })
+
+  it('keeps only what the window covers', () => {
+    const narrow = { from: new Date('2026-11-15T00:00:00Z'), to: new Date('2026-11-19T00:00:00Z') }
+    const ids = [...parseCanvasFeed(FEED, narrow).assignments.values()].flat().map((e) => e.externalId)
+    expect(ids).toEqual(['assignment_9003'])
+  })
+})
+
+describe('a Canvas course feed, which has no [Course] suffix', () => {
+  it('takes the course name from X-WR-CALNAME and keeps every assignment', () => {
+    const feed = parseCanvasFeed(courseFeed('CS 777'), window)
+    expect(feed.courses).toEqual([{ externalId: 'course_777', name: 'CS 777', kind: 'course' }])
+    expect(feed.assignments.get('course_777')).toMatchObject([
+      { externalId: 'assignment_8001', title: 'Essay 1', courseName: 'CS 777', kind: 'deadline' },
+      { externalId: 'assignment_8002', title: 'Essay 2', courseName: 'CS 777', allDay: true },
+    ])
+  })
+
+  it('falls back to “Canvas” when the feed has no name either', () => {
+    const feed = parseCanvasFeed(courseFeed(), window)
+    const all = [...feed.assignments.values()].flat()
+    expect(all.map((e) => e.title)).toEqual(['Essay 1', 'Essay 2'])
+    expect(all.every((e) => e.courseName === 'Canvas')).toBe(true)
+    expect(feed.courses.map((c) => c.externalId)).toEqual(['course_777'])
+  })
+
+  it('lists its courses and returns its assignments through the adapter', async () => {
+    const canvas = fakeCanvas({ [new URL(FEED_URL).pathname]: text(200, courseFeed('CS 777')) })
+    const adapter = createCanvasAdapter(canvas.get)
+    const credentials = { feedUrl: FEED_URL }
+    const [course] = await adapter.listCalendars(credentials)
+    expect(course.name).toBe('CS 777')
+    expect((await adapter.fetchEvents(credentials, course, window)).map((e) => e.title)).toEqual(['Essay 1', 'Essay 2'])
   })
 })
 
@@ -235,6 +270,27 @@ describe('the feed link', () => {
     const credentials = { feedUrl: FEED_URL }
     const courses = await adapter.listCalendars(credentials)
     for (const course of courses) await adapter.fetchEvents(credentials, course, window)
+    expect(canvas.calls).toHaveLength(1)
+  })
+
+  it('does not reuse a failed download, and reuses a good one', async () => {
+    let up = false
+    const canvas = fakeCanvas({ [new URL(FEED_URL).pathname]: () => (up ? text(200, FEED) : text(503, 'down')) })
+    const adapter = createCanvasAdapter(canvas.get)
+    await expect(adapter.listCalendars({ feedUrl: FEED_URL })).rejects.toBeInstanceOf(ProviderUnavailableError)
+    up = true
+    expect(await adapter.listCalendars({ feedUrl: FEED_URL })).toHaveLength(4)
+    expect(canvas.calls).toHaveLength(2)
+  })
+
+  it('parses the same download for each window it is asked for', async () => {
+    const canvas = fakeCanvas({ [new URL(FEED_URL).pathname]: text(200, FEED) })
+    const adapter = createCanvasAdapter(canvas.get)
+    const credentials = { feedUrl: FEED_URL }
+    const cs455 = { externalId: 'course_455', name: 'CS 455', kind: 'course' as const }
+    const early = { from: new Date('2026-11-01T00:00:00Z'), to: new Date('2026-11-19T00:00:00Z') }
+    expect(await adapter.fetchEvents(credentials, cs455, early)).toHaveLength(1)
+    expect(await adapter.fetchEvents(credentials, cs455, window)).toHaveLength(2)
     expect(canvas.calls).toHaveLength(1)
   })
 

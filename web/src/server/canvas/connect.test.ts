@@ -10,8 +10,8 @@ import { open } from '../secrets'
 import { syncAccount, type SyncDeps } from '../sync/engine'
 import { createCanvasAdapter } from './adapter'
 import { ConnectError, checkFeedUrl, connectCanvas, normalizeSchoolUrl } from './connect'
-import { FEED, FEED_URL, SCHOOL, fakeCanvas, json, text } from './fixtures'
-import { NetworkError } from './http'
+import { FEED, FEED_URL, SCHOOL, courseFeed, fakeCanvas, json, text } from './fixtures'
+import { NetworkError } from '../ical/http'
 
 const test = await createTestDb()
 const { db } = test
@@ -185,6 +185,24 @@ describe('when connecting fails, nothing is saved', () => {
     expect(error?.code).toBe(code)
     expect(error?.message).not.toMatch(/pretendSecretFeedToken|tok-secret/)
     expect(await db.$count(connectedAccounts)).toBe(0)
+  })
+})
+
+describe('a course feed with no [Course] suffix', () => {
+  it('imports its assignments, and syncing again adds no duplicates (#192)', async () => {
+    const canvas = canvasWith({ [FEED_PATH]: text(200, courseFeed('CS 777')) })
+    const { accountId, sync } = await connectCanvas(db, userId, { method: 'feed', feedUrl: FEED_URL }, canvas.deps)
+    expect(sync.outcome).toBe('succeeded')
+    const first = await db.select().from(events).orderBy(asc(events.externalId))
+    expect(first.map((e) => [e.externalId, e.courseName, e.source])).toEqual([
+      ['assignment_8001', 'CS 777', 'canvas'],
+      ['assignment_8002', 'CS 777', 'canvas'],
+    ])
+
+    const later = { ...canvas.deps.sync, adapters: { canvas: createCanvasAdapter(canvas.get) } }
+    await syncAccount(db, accountId, 'manual', later)
+    const second = await db.select().from(events).orderBy(asc(events.externalId))
+    expect(second.map((e) => e.id)).toEqual(first.map((e) => e.id))
   })
 })
 

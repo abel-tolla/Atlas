@@ -36,6 +36,13 @@
       "when": 1796188479892,
       "tag": "0004_high_darkhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796277520745,
+      "tag": "0005_ical_auth_type",
+      "breakpoints": true
     }
   ]
 }

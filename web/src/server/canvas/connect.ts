@@ -10,45 +10,31 @@ import { and, eq } from 'drizzle-orm'
 import { connectedAccounts } from '../../db/schema'
 import type { Database } from '../../db/types'
 import { seal } from '../secrets'
-import { syncAccount, type SyncDeps } from '../sync/engine'
+import { syncAccount } from '../sync/engine'
 import { ProviderUnavailableError, ReauthRequiredError, type SyncResult } from '../sync/types'
+import { ConnectError, checkedUrl, type ConnectDeps } from '../ical/connect'
+import { httpsGet } from '../ical/http'
 import { fetchFeed, fetchSelf } from './api'
-import { UnsafeAddressError, checkAddress, httpsGet, type HttpGet } from './http'
+
+// Canvas is one of the providers that connect with a calendar link, so the
+// error type and the address check are shared. See src/server/ical/connect.ts.
+export { ConnectError, type ConnectDeps, type ConnectErrorCode } from '../ical/connect'
 
 export type CanvasConnectInput =
   | { method: 'feed'; feedUrl: string }
   | { method: 'token'; schoolUrl: string; token: string }
-
-export type ConnectErrorCode =
-  | 'invalid_input'
-  | 'unsafe_address'
-  | 'not_a_feed'
-  | 'not_canvas'
-  | 'rejected'
-  | 'unreachable'
-
-/** Something the user can fix. The message is safe to show. */
-export class ConnectError extends Error {
-  readonly name = 'ConnectError'
-  constructor(
-    readonly code: ConnectErrorCode,
-    message: string,
-  ) {
-    super(message)
-  }
-}
 
 /** "canvas.school.edu", "https://canvas.school.edu/courses/1" → "https://canvas.school.edu". */
 export function normalizeSchoolUrl(input: string): string {
   const trimmed = input.trim()
   if (!trimmed) throw new ConnectError('invalid_input', 'Enter your school’s Canvas address.')
   const withScheme = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-  return checked(withScheme).origin
+  return checkedUrl(withScheme).origin
 }
 
 /** A Canvas feed link looks like https://<school>/feeds/calendars/user_<…>.ics. */
 export function checkFeedUrl(input: string): URL {
-  const url = checked(input.trim())
+  const url = checkedUrl(input.trim())
   if (!/^\/feeds\/calendars\/[^/]+\.ics$/.test(url.pathname)) {
     throw new ConnectError(
       'not_a_feed',
@@ -56,20 +42,6 @@ export function checkFeedUrl(input: string): URL {
     )
   }
   return url
-}
-
-function checked(raw: string): URL {
-  try {
-    return checkAddress(raw)
-  } catch (error) {
-    if (error instanceof UnsafeAddressError) throw new ConnectError('unsafe_address', error.message)
-    throw error
-  }
-}
-
-export interface ConnectDeps {
-  sync: SyncDeps
-  get?: HttpGet
 }
 
 /** Turns a failed check into a message for the form. */
