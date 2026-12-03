@@ -51,20 +51,12 @@ export function TodayView() {
     resolve('tracking', `Atlas sprint tickets tracked: ${outcome}.`)
   }
 
-  const modifyProposal = () => {
-    setDraft('Change the Haskell quiz prep blocks: ')
-    composerInput.current?.focus()
-  }
-
   return (
     <div className="today">
       <div className="today-primary">
         <Composer draft={draft} onDraftChange={setDraft} inputRef={composerInput} />
         <Inbox
           items={inboxItems}
-          onApprove={() => resolve('proposal', '3 work blocks added to your calendar.')}
-          onModify={modifyProposal}
-          onDismiss={() => resolve('proposal', 'Proposal dismissed.')}
           onResolveConflict={resolveConflict}
           onTrack={trackBlock}
           onReconnect={() => resolve('connection', 'Apple Calendar is connected again.')}

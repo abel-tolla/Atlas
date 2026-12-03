@@ -38,9 +38,11 @@ export interface AiToolContext {
  * produces it. The runner checks every input against the schema before it
  * calls `run`, so `run` can trust its argument.
  *
- * The user is deliberately absent from the schema. The signed-in user is
- * bound when the tool is built, so the model cannot name a user and cannot
- * reach another user's rows even if it tries.
+ * The user is deliberately absent from the schema, and must stay absent.
+ * `defineAiTool` does not bind the user itself: the factory that builds the
+ * tool closes over the signed-in user (see `readTools` and `proposeTools`),
+ * so the model cannot name a user and cannot reach another user's rows even
+ * if it tries. A `userId` field in a schema would undo that.
  */
 export function defineAiTool<Schema extends z.ZodType>(spec: {
   kind: AiToolKind

@@ -85,9 +85,13 @@ export interface ProposalView {
 
 /**
  * A block ends after it starts, and `taskIndexes` point at tasks that exist.
- * The schemas cannot say this, so say it here: one place for "is this
- * payload usable", used by the propose tools and again before approval, in
- * case the calendar moved on while the proposal sat in the inbox.
+ * The schemas cannot say either, so they are said here.
+ *
+ * Callers use `problemWith` in ../ai/proposals.ts rather than this function.
+ * It adds the one rule that needs the whole list at once, blocks that
+ * overlap each other, and it is what runs when a proposal is made, edited
+ * and again before approval, in case the calendar moved on while the
+ * proposal sat in the inbox.
  */
 export function payloadProblem(payload: ProposalPayload): string | null {
   for (const block of payload.blocks) {

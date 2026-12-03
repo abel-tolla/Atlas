@@ -7,19 +7,15 @@ import { ProposalCard } from './assistant/ProposalCard'
 export type ConflictChoice = 'study' | 'shift' | 'both'
 
 interface InboxProps {
-  /** The demo items. 'proposal' is ignored: real proposals come from the server. */
+  /** The demo items. Real proposals come from the server, not from here. */
   items: InboxId[]
-  /** No longer used. TodayView still passes them until it is updated. */
-  onApprove?: () => void
-  onModify?: () => void
-  onDismiss?: () => void
   onResolveConflict: (choice: ConflictChoice) => void
   onTrack: (outcome: string) => void
   onReconnect: () => void
 }
 
 export function Inbox({
-  items: demoItems,
+  items,
   onResolveConflict,
   onTrack,
   onReconnect,
@@ -39,7 +35,6 @@ export function Inbox({
     }
   }, [])
 
-  const items = demoItems.filter((item) => item !== 'proposal')
   const total = items.length + (proposals?.length ?? 0)
 
   return (

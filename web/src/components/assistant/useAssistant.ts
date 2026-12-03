@@ -8,6 +8,7 @@
 
 import { useState, useSyncExternalStore } from 'react'
 import { AI_ERROR_MESSAGE, type AiErrorKind } from '../../server/ai/contract'
+import type { ProposalView } from '../../server/ai/proposal'
 
 export interface Message {
   id: number
@@ -24,13 +25,23 @@ export interface AssistantState {
    */
   partial: string
   working: boolean
+  /**
+   * Proposals the assistant made this session, newest last. A propose tool
+   * has already stored each one as pending, so the Today inbox holds them
+   * too: these are the copy the user can act on without leaving the chat.
+   */
+  proposals: ProposalView[]
   /** Only ever a sentence from `AI_ERROR_MESSAGE`. No codes, no stack traces. */
   error: { kind: AiErrorKind; message: string } | null
   /** The text in the input box. Kept through an error or a cancel (#145). */
   draft: string
 }
 
-type Heard = { type: 'text'; text: string } | { type: 'error'; kind: AiErrorKind } | { type: 'done' }
+type Heard =
+  | { type: 'text'; text: string }
+  | { type: 'proposal'; proposal: ProposalView }
+  | { type: 'error'; kind: AiErrorKind }
+  | { type: 'done' }
 
 const failure = (kind: AiErrorKind) => ({ kind, message: AI_ERROR_MESSAGE[kind] })
 
@@ -47,11 +58,12 @@ function parseFrame(frame: string): Heard | null {
     if (event?.type === 'error') {
       return { type: 'error', kind: event.kind in AI_ERROR_MESSAGE ? event.kind : 'model_failure' }
     }
+    if (event?.type === 'proposal' && event.proposal?.id && event.proposal?.payload) return event
     if (event?.type === 'done') return event
   } catch {
     // Not JSON: drop the frame.
   }
-  return null // tool_start, tool_end and proposal are not the thread's business
+  return null // tool_start and tool_end are not the thread's business
 }
 
 async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Heard> {
@@ -79,7 +91,7 @@ async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Hea
 type Fetch = (input: string, init: RequestInit) => Promise<Response>
 
 export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, init)) {
-  let state: AssistantState = { thread: [], partial: '', working: false, error: null, draft: '' }
+  let state: AssistantState = { thread: [], partial: '', working: false, error: null, draft: '', proposals: [] }
   let nextId = 0
   // Bumped by every turn and every cancel. A turn that is no longer the
   // current one may not touch the state, so nothing lands after Cancel.
@@ -101,6 +113,10 @@ export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, i
 
     let problem: AssistantState['error'] = null
     let finished = false
+    // Held back like `partial`: a card joins the chat only if the turn ends
+    // well. A cancelled or failed turn shows none, and the row the tool
+    // already stored is still waiting in the Today inbox.
+    const suggested: ProposalView[] = []
     try {
       const response = await doFetch('/api/assistant', {
         method: 'POST',
@@ -114,6 +130,7 @@ export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, i
       for await (const event of readEvents(response.body)) {
         if (mine !== current) return
         if (event.type === 'text') set({ partial: state.partial + event.text })
+        if (event.type === 'proposal') suggested.push(event.proposal)
         if (event.type === 'error') {
           problem = failure(event.kind)
           break
@@ -133,6 +150,7 @@ export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, i
       partial: '',
       error: problem,
       thread: [...state.thread, ...reply],
+      proposals: problem ? state.proposals : [...state.proposals, ...suggested],
       draft: problem ? state.draft || question : state.draft,
     })
   }
@@ -144,6 +162,14 @@ export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, i
       return () => void listeners.delete(listener)
     },
     setDraft: (draft: string) => set({ draft }),
+
+    /** The proposal was approved or dismissed: take its card out of the chat. */
+    dropProposal: (id: string) =>
+      set({ proposals: state.proposals.filter((proposal) => proposal.id !== id) }),
+
+    /** The proposal was edited: show the new payload. */
+    updateProposal: (next: ProposalView) =>
+      set({ proposals: state.proposals.map((p) => (p.id === next.id ? next : p)) }),
 
     /**
      * Send `text`, or the draft. Returns false when nothing was sent: an
@@ -174,10 +200,18 @@ export function createAssistant(doFetch: Fetch = (input, init) => fetch(input, i
   }
 }
 
-export type Assistant = AssistantState & Pick<ReturnType<typeof createAssistant>, 'send' | 'retry' | 'cancel' | 'setDraft'>
+export type Assistant = AssistantState & Pick<ReturnType<typeof createAssistant>, 'send' | 'retry' | 'cancel' | 'setDraft' | 'dropProposal' | 'updateProposal'>
 
 export function useAssistant(): Assistant {
   const [controller] = useState(() => createAssistant())
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState)
-  return { ...state, send: controller.send, retry: controller.retry, cancel: controller.cancel, setDraft: controller.setDraft }
+  return {
+    ...state,
+    send: controller.send,
+    retry: controller.retry,
+    cancel: controller.cancel,
+    setDraft: controller.setDraft,
+    dropProposal: controller.dropProposal,
+    updateProposal: controller.updateProposal,
+  }
 }

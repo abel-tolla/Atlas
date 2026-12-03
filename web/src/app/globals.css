@@ -589,35 +589,6 @@ a.btn {
   background: var(--brand);
 }
 
-.answer {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 16px 20px;
-}
-
-.answer-question {
-  font-size: 13px;
-  color: var(--ink-3);
-}
-
-.answer-text {
-  margin-top: 4px;
-  font-size: 15px;
-  line-height: 22px;
-}
-
-.answer-close {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  color: var(--ink-2);
-}
-
 .suggestions {
   display: flex;
   flex-wrap: wrap;

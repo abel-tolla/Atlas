@@ -8,6 +8,11 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+
+// The card reaches the app shell for its toast, and the shell pulls in
+// next-auth, which will not load outside Next. The toast is not what this
+// file checks, so the shell is stubbed at its boundary.
+vi.mock('../AppShell', () => ({ useShell: () => ({ notify: vi.fn() }) }))
 import { AssistantThread } from './AssistantThread'
 import type { Assistant } from './useAssistant'
 
@@ -17,15 +22,46 @@ const base: Assistant = {
   working: false,
   error: null,
   draft: '',
+  proposals: [],
   send: vi.fn(() => true),
   cancel: vi.fn(),
   retry: vi.fn(),
   setDraft: vi.fn(),
+  dropProposal: vi.fn(),
+  updateProposal: vi.fn(),
 }
 const render = (patch: Partial<Assistant>) =>
   renderToStaticMarkup(createElement(AssistantThread, { assistant: { ...base, ...patch } }))
 
+/** A proposal as the stream delivers it. */
+const SUGGESTED = {
+  id: 'p1',
+  kind: 'work_blocks' as const,
+  status: 'pending' as const,
+  createdAt: '2026-03-16T09:00:00.000Z',
+  payload: {
+    kind: 'work_blocks' as const,
+    blocks: [
+      {
+        title: 'Essay draft',
+        startsAt: '2026-03-16T14:00:00.000Z',
+        endsAt: '2026-03-16T15:30:00.000Z',
+        taskIds: [],
+      },
+    ],
+  },
+}
+
 describe('AssistantThread', () => {
+  it('shows a card for a proposal the assistant made, with its buttons', () => {
+    const html = render({ proposals: [SUGGESTED] })
+    expect(html).toContain('Essay draft')
+    expect(html).toContain('Approve')
+    expect(html).toContain('Dismiss')
+    // The empty line must give way once there is something to act on.
+    expect(html).not.toContain('Ask about your schedule')
+  })
+
   it('uses the storyboard words and a disabled Send for an empty box', () => {
     const html = render({})
     expect(html).toContain('placeholder="Ask Atlas"')

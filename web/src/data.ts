@@ -252,29 +252,21 @@ export const TASKS: Task[] = [
   { id: 'reading', title: 'CS 455 ch. 3 reading', meta: 'Due Thu  ·  1.5 h', tag: { kind: 'source', label: 'Canvas', source: 'canvas' } },
 ]
 
-export type InboxId = 'proposal' | 'conflict' | 'tracking' | 'connection'
+// Proposals are not here: they are real rows now, read from /api/proposals.
+export type InboxId = 'conflict' | 'tracking' | 'connection'
 
-// 'proposal' is still an InboxId, but proposals are real now: see /api/proposals.
 export const INBOX: InboxId[] = ['conflict', 'tracking', 'connection']
 
-// Canned answers stand in for the AI, which needs a backend.
-export const SUGGESTIONS: { question: string; answer: string }[] = [
+// Openers for the composer. The assistant answers them for real now, so
+// only the question is kept.
+export const SUGGESTIONS: { question: string }[] = [
   {
     question: 'What should I work on now?',
-    answer:
-      'Start Haskell quiz 5 prep. It is due tonight at 11:59 PM and needs about 1 hour. You have 27 minutes before Gym, so the best full slot is 8:30 - 9:30 PM.',
   },
   {
     question: 'Can I finish this before Friday?',
-    answer:
-      'Yes. Atlas wireframes needs 2 hours and CS 455 ch. 3 reading needs 1.5 hours. Your open time on Thursday covers both.',
   },
   {
     question: 'Find me two free hours',
-    answer:
-      'You are free tonight from 8:30 to 10:30 PM, right after Gym. Nothing else is on your calendar in that window.',
   },
 ]
-
-export const FALLBACK_ANSWER =
-  'This demo answers the three suggested questions. Try one of them below.'

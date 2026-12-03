@@ -19,6 +19,24 @@ const SAVED =
 
 const TIMES = 'Every time is UTC ISO 8601 ending in Z. A block must end after it starts.'
 
+export const workBlocksInfo = {
+  name: 'propose_work_blocks',
+  description:
+    'Suggest work blocks for tasks the user already has. The user must approve before ' +
+    `anything is added to the calendar. ${TIMES} taskIds are existing task ids.`,
+}
+
+export const planInfo = {
+  name: 'propose_plan',
+  description:
+    'Suggest new tasks and work blocks together, for pasted instructions. The user must ' +
+    'approve before anything is created. `important` is only a suggestion: the user decides. ' +
+    `${TIMES} Each block's taskIndexes are positions in tasks.`,
+}
+
+/** Name and purpose of each propose tool, for the system prompt. */
+export const PROPOSE_TOOL_INFO = [workBlocksInfo, planInfo] as const
+
 export function proposeTools(db: Database, userId: string): AiToolFactory[] {
   /** Check, store, and tell the user. A failed check stores nothing (rule 3). */
   const propose =
@@ -38,20 +56,15 @@ export function proposeTools(db: Database, userId: string): AiToolFactory[] {
   return [
     defineAiTool({
       kind: 'propose',
-      name: 'propose_work_blocks',
-      description:
-        'Suggest work blocks for tasks the user already has. The user must approve before ' +
-        `anything is added to the calendar. ${TIMES} taskIds are existing task ids.`,
+      name: workBlocksInfo.name,
+      description: workBlocksInfo.description,
       inputSchema: WorkBlocksPayload,
       run: (input, ctx) => propose('work_blocks')(input, ctx),
     }),
     defineAiTool({
       kind: 'propose',
-      name: 'propose_plan',
-      description:
-        'Suggest new tasks and work blocks together, for pasted instructions. The user must ' +
-        'approve before anything is created. `important` is only a suggestion: the user decides. ' +
-        `${TIMES} Each block's taskIndexes are positions in tasks.`,
+      name: planInfo.name,
+      description: planInfo.description,
       inputSchema: PlanPayload,
       run: (input, ctx) => propose('plan')(input, ctx),
     }),

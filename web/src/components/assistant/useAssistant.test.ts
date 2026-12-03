@@ -9,6 +9,28 @@ const frame = (event: ChatStreamEvent) => `data: ${JSON.stringify(event)}\n\n`
 const text = (t: string): ChatStreamEvent => ({ type: 'text', text: t })
 const done: ChatStreamEvent = { type: 'done' }
 
+/** What a propose tool emits once it has stored a pending row. */
+const suggestion: ChatStreamEvent = {
+  type: 'proposal',
+  proposal: {
+    id: 'p1',
+    kind: 'work_blocks',
+    status: 'pending',
+    createdAt: '2026-03-16T09:00:00.000Z',
+    payload: {
+      kind: 'work_blocks',
+      blocks: [
+        {
+          title: 'Essay draft',
+          startsAt: '2026-03-16T14:00:00.000Z',
+          endsAt: '2026-03-16T15:30:00.000Z',
+          taskIds: [],
+        },
+      ],
+    },
+  },
+}
+
 /** A server whose stream the test feeds by hand. Honours the abort signal. */
 function fakeServer() {
   const calls: { body: { messages: { role: string; content: string }[] }; signal: AbortSignal }[] = []
@@ -81,7 +103,7 @@ describe('send and reply (#143)', () => {
     expect(a.getState().thread.at(-1)).toMatchObject({ role: 'assistant', text: 'Hi' })
   })
 
-  it('ignores tool and proposal events: they are not part of the thread', async () => {
+  it('keeps tool events out of the thread', async () => {
     const a = createAssistant(
       replying(frame({ type: 'tool_start', id: '1', name: 'x' }), frame(text('ok')), frame(done)),
     )
@@ -258,5 +280,69 @@ describe('7. model text is data', () => {
     a.send('Hello')
     await settle(a)
     expect(a.getState().thread.at(-1)?.text).toBe(evil)
+  })
+})
+
+// A proposal is held back exactly like the reply text: it joins the chat only
+// if the turn ends well. The propose tool has already stored a pending row,
+// so a dropped card is never a lost proposal - the Today inbox still has it.
+
+describe('a proposal the assistant makes', () => {
+  it('shows a card once the turn ends well', async () => {
+    const a = createAssistant(replying(frame(suggestion), frame(text('Here is a plan')), frame(done)))
+    a.send('Plan my week')
+    await settle(a)
+    expect(a.getState().proposals.map((p) => p.id)).toEqual(['p1'])
+    expect(a.getState().thread.map((m) => m.text)).toEqual(['Plan my week', 'Here is a plan'])
+  })
+
+  it('shows no card when the turn is cancelled', async () => {
+    const server = fakeServer()
+    const a = createAssistant(server.doFetch)
+    a.send('Plan my week')
+    await vi.waitFor(() => expect(server.calls).toHaveLength(1))
+    server.push(suggestion)
+    a.cancel()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(a.getState().proposals).toEqual([])
+  })
+
+  it('shows no card when the turn fails', async () => {
+    const a = createAssistant(
+      replying(
+        frame(suggestion),
+        frame({ type: 'error', kind: 'timeout', message: AI_ERROR_MESSAGE.timeout }),
+        frame(done),
+      ),
+    )
+    a.send('Plan my week')
+    await settle(a)
+    expect(a.getState().proposals).toEqual([])
+    expect(a.getState().error?.message).toBe(AI_ERROR_MESSAGE.timeout)
+  })
+
+  it('takes the card away once the proposal is decided', async () => {
+    const a = createAssistant(replying(frame(suggestion), frame(done)))
+    a.send('Plan my week')
+    await settle(a)
+    a.dropProposal('p1')
+    expect(a.getState().proposals).toEqual([])
+  })
+
+  it('shows the new payload after the proposal is edited', async () => {
+    const a = createAssistant(replying(frame(suggestion), frame(done)))
+    a.send('Plan my week')
+    await settle(a)
+    const edited = { ...a.getState().proposals[0], payload: { kind: 'work_blocks' as const, blocks: [] } }
+    a.updateProposal(edited)
+    expect(a.getState().proposals[0].payload.blocks).toEqual([])
+  })
+
+  it('drops a proposal frame that arrives without a payload', async () => {
+    const half = { type: 'proposal', proposal: { id: 'p9' } } as unknown as ChatStreamEvent
+    const a = createAssistant(replying(frame(half), frame(done)))
+    a.send('Plan my week')
+    await settle(a)
+    expect(a.getState().proposals).toEqual([])
   })
 })

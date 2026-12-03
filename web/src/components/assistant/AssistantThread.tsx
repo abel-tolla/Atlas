@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FormEvent, type RefObject } from 'react'
+import { ProposalCard } from './ProposalCard'
 import type { Assistant } from './useAssistant'
 
 interface AssistantThreadProps {
@@ -13,14 +14,15 @@ interface AssistantThreadProps {
  * an event title it repeats back cannot become markup (#143).
  */
 export function AssistantThread({ assistant, inputRef }: AssistantThreadProps) {
-  const { thread, partial, working, error, draft, send, cancel, retry, setDraft } = assistant
+  const { thread, partial, working, error, draft, proposals, send, cancel, retry, setDraft } = assistant
+  const { dropProposal, updateProposal } = assistant
   const ownInput = useRef<HTMLInputElement>(null)
   const input = inputRef ?? ownInput
   const log = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight })
-  }, [thread, partial])
+  }, [thread, partial, proposals])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -45,7 +47,7 @@ export function AssistantThread({ assistant, inputRef }: AssistantThreadProps) {
         aria-label="Conversation with Atlas"
         tabIndex={0}
       >
-        {thread.length === 0 && !working && !error && (
+        {thread.length === 0 && proposals.length === 0 && !working && !error && (
           <p className="assistant-empty">Ask about your schedule, your tasks or your free time.</p>
         )}
         {thread.map((message) => (
@@ -58,6 +60,17 @@ export function AssistantThread({ assistant, inputRef }: AssistantThreadProps) {
             {partial}
           </p>
         )}
+        {/* The card is the only way to act on a proposal from here, and it
+            posts to the approval route, so nothing is created until the user
+            presses Approve (PRD rule 2). */}
+        {proposals.map((proposal) => (
+          <ProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            onDone={dropProposal}
+            onChange={updateProposal}
+          />
+        ))}
       </div>
 
       {working && (

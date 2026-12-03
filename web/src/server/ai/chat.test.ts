@@ -8,11 +8,13 @@ const requireUser = vi.hoisted(() => vi.fn())
 const runAssistantTurn = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/auth/require-user', () => ({ requireUser }))
 vi.mock('./turn', () => ({ runAssistantTurn }))
+// The route builds its tools around a db handle. The tools close over it
+// and none of them runs here, so a stub is enough.
+vi.mock('../../db', () => ({ getDb: () => ({}) }))
 
 import { POST } from '../../app/api/assistant/route'
 import { parseMessages, sseResponse } from './chat'
 import { AI_ERROR_MESSAGE, AiError, type ChatStreamEvent } from './contract'
-import { fakeTools } from './fake-tools'
 
 async function* from(...events: ChatStreamEvent[]) {
   yield* events
@@ -100,7 +102,7 @@ describe('POST /api/assistant', () => {
   })
 
   it('hands the model the chat, the tools and the request signal', async () => {
-    requireUser.mockResolvedValueOnce({ user: { id: 'u1' } })
+    requireUser.mockResolvedValueOnce({ user: { id: 'u1', timeZone: 'Europe/London' } })
     runAssistantTurn.mockReturnValueOnce(
       from(new AiError('unavailable').event, { type: 'done' }),
     )
@@ -108,7 +110,24 @@ describe('POST /api/assistant', () => {
     const response = await post({ messages: [{ role: 'user', content: 'Hi' }] }, controller.signal)
     const turn = runAssistantTurn.mock.calls[0][0]
     expect(turn.messages).toEqual([{ role: 'user', content: 'Hi' }])
-    expect(turn.tools).toBe(fakeTools)
+    // Both halves of the assistant are wired: the read tools and the propose
+    // tools. Building a factory needs only an emit, so none of them runs.
+    type Built = { kind: string; name: string }
+    const built: Built[] = turn.tools.map((build: (c: { emit: () => void }) => Built) =>
+      build({ emit: () => {} }),
+    )
+    expect(built.map((tool) => tool.name)).toEqual([
+      'get_schedule',
+      'find_free_slots',
+      'get_tasks',
+      'get_planning_stats',
+      'propose_work_blocks',
+      'propose_plan',
+    ])
+    // Rule 1: read tools and propose tools, and nothing else.
+    expect([...new Set(built.map((tool) => tool.kind))].sort()).toEqual(['propose', 'read'])
+    // The prompt names every tool the model is given (#157).
+    for (const tool of built) expect(turn.system).toContain(tool.name)
     // Cancel reaches the model call through this signal (#144).
     expect(turn.signal.aborted).toBe(false)
     controller.abort()
