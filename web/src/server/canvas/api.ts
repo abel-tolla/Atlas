@@ -4,7 +4,7 @@
 // Messages never contain the token or the feed link (#214).
 
 import { ProviderUnavailableError, ReauthRequiredError, type RemoteCalendar, type RemoteEvent, type SyncWindow } from '../sync/types'
-import { FeedFormatError, parseCanvasFeed, type ParsedFeed } from './feed'
+import { FeedFormatError, checkIcs } from '../ical/parse'
 import { NetworkError, UnsafeAddressError, type HttpGet, type HttpResponse } from '../ical/http'
 
 const UNREACHABLE = 'Your school’s Canvas isn’t answering right now. Your saved assignments are still showing.'
@@ -163,13 +163,15 @@ export async function fetchAssignments(
 
 // With a calendar feed link
 
-export async function fetchFeed(get: HttpGet, feedUrl: string): Promise<ParsedFeed> {
+/** Downloads the feed text and proves it is a calendar. Parsing happens per sync window. */
+export async function fetchFeed(get: HttpGet, feedUrl: string): Promise<string> {
   const res = await call(get, feedUrl, { accept: 'text/calendar' })
   if (!ok(res, FEED_REJECTED)) throw new ReauthRequiredError(FEED_REJECTED)
   try {
-    return parseCanvasFeed(res.body)
+    checkIcs(res.body)
   } catch (error) {
     if (error instanceof FeedFormatError) throw new ReauthRequiredError(FEED_REJECTED)
     throw error
   }
+  return res.body
 }
