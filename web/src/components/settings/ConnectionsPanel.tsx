@@ -70,7 +70,7 @@ const PROVIDERS: CardSpec[] = [
   {
     provider: 'microsoft',
     title: 'Outlook',
-    tagline: 'Your work meetings',
+    tagline: 'Your work meetings, Teams included',
     legend: 'Calendars to show',
     unit: ['event', 'events'],
     Form: (props) => (

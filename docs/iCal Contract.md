@@ -165,7 +165,29 @@ Nobody writes a second card or a second connect form.
 Never put a URL, a token or a raw response body into an error message, a log line,
 or an API answer. The engine saves `lastError` straight into Settings.
 
-## 7. Known gap against the GitHub issues
+## 7. What two real feeds hold
+
+Checked once against a real Google secret address and a real GMU Canvas feed. No
+link is recorded here: they are passwords.
+
+Google (`calendar.google.com`), 170 events in the file, 66 inside the window:
+- `X-WR-CALNAME` is the account's email address, so Settings shows that as the label.
+- One `VTIMEZONE` (`America/New_York`), `DTEND` on every event, no `DURATION`.
+- All-day events use `DTSTART;VALUE=DATE:`. In this calendar all 70 of them sat
+  outside the 60/180 window, so an empty all-day count is not a fault by itself.
+- UIDs are either `<hex>@google.com` or a `CSVConvert<hex>` form.
+
+Canvas (`canvas.gmu.edu`), 39 events, 36 assignments across 7 courses:
+- No `VTIMEZONE` and no `TZID`: every time is written in UTC.
+- An assignment with no due time is a bare `DTSTART:YYYYMMDD`, with no
+  `VALUE=DATE` parameter, which reads as all-day. 20 of 36 came that way.
+- Only 32 of 39 summaries carry the `[Course]` bracket, and 3 events are
+  `event-calendar-event-<id>` rather than assignments. The bracket is therefore
+  optional in a real user feed, not only in a course feed.
+- Every `URL` held `/courses/<id>`, so all 7 courses got a `course_<id>` id and
+  none fell back to `name:<course>`.
+
+## 8. Known gap against the GitHub issues
 
 Issues #54, #55, #56, #78, #81 and #212 describe OAuth consent and silent token
 refresh. An iCal link has no tokens, so those acceptance criteria are out of reach
