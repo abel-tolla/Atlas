@@ -12,8 +12,8 @@ import {
   startOfWeek,
 } from 'date-fns'
 
-/** Weeks start on Monday across the app. */
-export const WEEK_STARTS_ON = 1
+/** Weeks start on Sunday across the app, the way US calendars print them. */
+export const WEEK_STARTS_ON = 0
 
 /** The clock the screens use. Its own function, so tests can freeze it. */
 export const now = () => new Date()

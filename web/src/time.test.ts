@@ -11,14 +11,16 @@ describe('rangeFor', () => {
     })
   })
 
-  it('covers Monday to Sunday in Week view', () => {
-    expect(rangeFor('week', wed)).toEqual({ start: new Date(2026, 10, 2), end: new Date(2026, 10, 9) })
+  it('covers Sunday to Saturday in Week view', () => {
+    // Wednesday 4 November 2026 sits in the week that starts Sunday the 1st.
+    expect(rangeFor('week', wed)).toEqual({ start: new Date(2026, 10, 1), end: new Date(2026, 10, 8) })
   })
 
   it('covers six full weeks in Month view', () => {
     const { start, end } = rangeFor('month', wed)
-    expect(start).toEqual(new Date(2026, 9, 26))
-    expect(end).toEqual(new Date(2026, 11, 7))
+    // November 2026 begins on a Sunday, so the grid starts on the 1st.
+    expect(start).toEqual(new Date(2026, 10, 1))
+    expect(end).toEqual(new Date(2026, 11, 13))
   })
 })
 
@@ -42,13 +44,14 @@ describe('switching views', () => {
 describe('rangeLabel', () => {
   it('names each view', () => {
     expect(rangeLabel('day', wed)).toBe('Wednesday, November 4, 2026')
-    expect(rangeLabel('week', wed)).toBe('Nov 2 – 8, 2026')
+    expect(rangeLabel('week', wed)).toBe('Nov 1 – 7, 2026')
     expect(rangeLabel('month', wed)).toBe('November 2026')
   })
 
   it('handles weeks that cross a month or a year', () => {
-    expect(rangeLabel('week', new Date(2026, 9, 28))).toBe('Oct 26 – Nov 1, 2026')
-    expect(rangeLabel('week', new Date(2026, 11, 30))).toBe('Dec 28, 2026 – Jan 3, 2027')
+    // Sunday 29 November to Saturday 5 December, and the week that ends in 2027.
+    expect(rangeLabel('week', new Date(2026, 10, 30))).toBe('Nov 29 – Dec 5, 2026')
+    expect(rangeLabel('week', new Date(2026, 11, 30))).toBe('Dec 27, 2026 – Jan 2, 2027')
   })
 })
 
