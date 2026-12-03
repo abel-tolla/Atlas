@@ -11,7 +11,7 @@ import { syncAccount, type SyncDeps } from '../sync/engine'
 import { createCanvasAdapter } from './adapter'
 import { ConnectError, checkFeedUrl, connectCanvas, normalizeSchoolUrl } from './connect'
 import { FEED, FEED_URL, SCHOOL, fakeCanvas, json, text } from './fixtures'
-import { NetworkError } from './http'
+import { NetworkError } from '../ical/http'
 
 const test = await createTestDb()
 const { db } = test

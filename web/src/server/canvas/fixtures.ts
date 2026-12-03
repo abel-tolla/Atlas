@@ -1,7 +1,7 @@
 // Made-up Canvas data for tests. Never real student data (FERPA).
 // Only test files import this.
 
-import type { HttpGet, HttpResponse } from './http'
+import type { HttpGet, HttpResponse } from '../ical/http'
 
 export const SCHOOL = 'https://canvas.example.edu'
 export const FEED_URL = `${SCHOOL}/feeds/calendars/user_pretendSecretFeedToken123.ics`

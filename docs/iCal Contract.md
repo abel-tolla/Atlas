@@ -34,8 +34,12 @@ export interface IcsEvent {
   startsAt: Date
   endsAt: Date
   allDay: boolean
-  /** True when this row came from expanding an RRULE. */
-  recurring: boolean
+  /**
+   * One occurrence of a repeating event, named by the start the rule gave it.
+   * It does not change when the user moves that one occurrence, so the event
+   * keeps its id instead of becoming a second event.
+   */
+  occurrenceId?: string
 }
 
 export interface IcsFeed {
@@ -47,12 +51,22 @@ export interface IcsFeed {
 /** Throws FeedFormatError when the text is not an iCalendar feed. */
 export function parseIcs(text: string, window: SyncWindow): IcsFeed
 
+/** Proves the text is a feed and reads its name. Does not expand events. */
+export function checkIcs(text: string): { name?: string }
+
 export class FeedFormatError extends Error { readonly name = 'FeedFormatError' }
 ```
+
+`parseIcs` keeps only what the window covers, by the same overlap rule the engine
+uses: `startsAt < to && (endsAt > from || startsAt >= from)`. It applies EXDATE and
+RECURRENCE-ID, registers VTIMEZONE, and leaves out `STATUS:CANCELLED`.
 
 ```ts
 // adapter.ts — one adapter serves Google and Microsoft.
 export function createIcalAdapter(get?: HttpGet): ProviderAdapter
+/** Downloads a feed and maps every failure to the engine's two errors. */
+export function fetchIcs(get: HttpGet, url: string): Promise<string>
+export const FEED_CALENDAR_ID = 'feed'
 ```
 
 - `listCalendars` returns exactly one `RemoteCalendar`:
@@ -88,11 +102,14 @@ download it once to prove it works, seal it, upsert one account per
 duplicate (#61, #80, #192), so ids must be stable:
 
 - Single event: the feed's `UID`.
-- Expanded occurrence of an RRULE: `` `${uid}::${startsAt.toISOString()}` ``.
-- A `RECURRENCE-ID` override replaces the occurrence with that start time, so it
-  carries the same id as the occurrence it replaces. It never adds a second row.
-- No `UID`: `` `ical:${sha1(summary + startsAt.toISOString())}` ``. Comment it as a
+- Expanded occurrence of an RRULE: `` `${uid}::${occurrenceId}` ``, where
+  `occurrenceId` is the start the rule gave that occurrence. A `RECURRENCE-ID`
+  override therefore keeps the id of the occurrence it replaces, even when it moves
+  to another day. It never adds a second row.
+- No `UID`: `` `ical:${sha1(summary + startsAt.toISOString())}` ``. Commented as a
   shortcut; a feed without UIDs cannot be tracked properly.
+
+`src/server/ical/adapter.ts` already does all of this. Nobody rebuilds it.
 - Canvas keeps its current `assignment_<id>` / `assignment_override_<id>` ids.
   Do not change them: existing rows depend on them.
 
@@ -102,17 +119,39 @@ second connection.
 
 ## 4. The one schema change
 
-`auth_type` gains `'ical'`, used by Google and Microsoft. Canvas keeps
-`canvas_feed` and `canvas_token`. This lands on `feat/ical-core`, not on a feature
-branch, so there is only one migration and one journal entry.
+`auth_type` gained `'ical'`, used by Google and Microsoft. Canvas keeps
+`canvas_feed` and `canvas_token`. It landed on `feat/ical-core` as
+`drizzle/0003_ical_auth_type.sql`, so there is only one migration and one journal
+entry. No feature branch adds a migration.
 
 `src/server/connections.ts` → `METHOD` gains `ical: 'feed'`.
 
 ## 5. Settings UI
 
-`ConnectionsPanel.tsx` gets a `FEED_PROVIDERS` array on `feat/ical-core`. Each agent
-adds one entry: provider name, card title, help text, placeholder, connect endpoint.
-Nobody writes a second card component.
+`ConnectionsPanel.tsx` holds a `PROVIDERS` array. Each agent adds one entry:
+
+```tsx
+{
+  provider: 'google',
+  title: 'Google Calendar',
+  tagline: 'Your Google events',
+  legend: 'Calendars to show',
+  unit: ['event', 'events'],
+  Form: (props) => (
+    <FeedConnectForm
+      {...props}
+      endpoint="/api/connect/google"
+      title="Google Calendar"
+      unit={['event', 'events']}
+      fieldLabel="Secret address in iCal format"
+      placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics"
+      steps={<>…three list items…</>}
+    />
+  ),
+}
+```
+
+Nobody writes a second card or a second connect form.
 
 ## 6. Error mapping (frozen)
 

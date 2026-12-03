@@ -2,14 +2,50 @@
 
 import { format } from 'date-fns'
 import { RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
+import type { Source } from '../../data'
 import type { ConnectionView } from '../../server/connections'
 import { useShell } from '../AppShell'
 import { SourceMark } from '../calendar/parts'
 
 const ICON = { size: 14, strokeWidth: 1.75, absoluteStrokeWidth: true, 'aria-hidden': true } as const
 
-/** Settings → Connections: connect Canvas, pick courses, sync (#190, #191, #214). */
+export interface ConnectFormProps {
+  connection?: ConnectionView
+  onCancel?: () => void
+  onConnected: (message: string) => Promise<void>
+}
+
+/** One provider's card: the words change, the card doesn't. */
+interface CardSpec {
+  provider: Exclude<Source, 'atlas'>
+  title: string
+  /** Shown instead of the account name before anything is connected. */
+  tagline: string
+  /** The legend over the show/hide toggles. */
+  legend: string
+  /** What one imported item is called, as [one, many]. */
+  unit: [string, string]
+  Form: ComponentType<ConnectFormProps>
+}
+
+/**
+ * The providers Settings offers. Each calendar slice adds one entry here,
+ * and a provider that connects with a link reuses FeedConnectForm. See
+ * docs/iCal Contract.md.
+ */
+const PROVIDERS: CardSpec[] = [
+  {
+    provider: 'canvas',
+    title: 'Canvas',
+    tagline: 'Assignments and due dates',
+    legend: 'Courses to show',
+    unit: ['deadline', 'deadlines'],
+    Form: CanvasConnectForm,
+  },
+]
+
+/** Settings → Connections: connect a calendar, pick what shows, sync (#190, #191, #214). */
 export function ConnectionsPanel() {
   const [connections, setConnections] = useState<ConnectionView[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -28,8 +64,6 @@ export function ConnectionsPanel() {
   useEffect(() => {
     void load()
   }, [load])
-
-  const canvas = connections?.find((c) => c.provider === 'canvas')
 
   return (
     <section className="settings" aria-labelledby="connections-heading">
@@ -54,27 +88,44 @@ export function ConnectionsPanel() {
           <span className="skeleton conn-skeleton" />
         </div>
       ) : (
-        !loadFailed && <CanvasCard connection={canvas} onChanged={load} />
+        !loadFailed &&
+        PROVIDERS.map((spec) => {
+          // A calendar link holds one calendar, so a user may connect more
+          // than one. Each connection gets its own card.
+          const mine = connections?.filter((c) => c.provider === spec.provider) ?? []
+          if (mine.length === 0) return <ProviderCard key={spec.provider} spec={spec} onChanged={load} />
+          return mine.map((connection) => (
+            <ProviderCard key={connection.id} spec={spec} connection={connection} onChanged={load} />
+          ))
+        })
       )}
     </section>
   )
 }
 
-function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; onChanged: () => Promise<void> }) {
+function ProviderCard({
+  spec,
+  connection,
+  onChanged,
+}: {
+  spec: CardSpec
+  connection?: ConnectionView
+  onChanged: () => Promise<void>
+}) {
   const { notify } = useShell()
   const [editing, setEditing] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [syncNote, setSyncNote] = useState<string | null>(null)
-  const [courses, setCourses] = useState(connection?.calendars ?? [])
+  const [calendars, setCalendars] = useState(connection?.calendars ?? [])
 
-  useEffect(() => setCourses(connection?.calendars ?? []), [connection])
+  useEffect(() => setCalendars(connection?.calendars ?? []), [connection])
 
   if (!connection || editing) {
     return (
       <div className="conn-card card">
-        <CardHead title="Canvas" detail={connection ? connection.label : 'Assignments and due dates'} />
-        <CanvasConnectForm
-          initialMethod={connection?.method === 'token' ? 'token' : 'feed'}
+        <CardHead spec={spec} detail={connection ? connection.label : spec.tagline} />
+        <spec.Form
+          connection={connection}
           onCancel={connection ? () => setEditing(false) : undefined}
           onConnected={async (message) => {
             notify(message)
@@ -87,14 +138,14 @@ function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; on
   }
 
   const toggle = async (id: string, visible: boolean) => {
-    setCourses((list) => list.map((c) => (c.id === id ? { ...c, visible } : c)))
+    setCalendars((list) => list.map((c) => (c.id === id ? { ...c, visible } : c)))
     const res = await fetch(`/api/connections/${connection.id}/calendars/${id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ visible }),
     }).catch(() => null)
     if (!res?.ok) {
-      setCourses((list) => list.map((c) => (c.id === id ? { ...c, visible: !visible } : c)))
+      setCalendars((list) => list.map((c) => (c.id === id ? { ...c, visible: !visible } : c)))
       notify('That change didn’t save. Try again.')
     }
   }
@@ -110,11 +161,21 @@ function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; on
       } else if (!res.ok) {
         setSyncNote('Sync didn’t start. Try again in a moment.')
       } else {
-        const result = (body.results as { accountId: string; outcome: string; message: string | null; counts: { created: number; removed: number } | null }[])
-          .find((r) => r.accountId === connection.id)
+        const result = (
+          body.results as {
+            accountId: string
+            outcome: string
+            message: string | null
+            counts: { created: number; removed: number } | null
+          }[]
+        ).find((r) => r.accountId === connection.id)
         if (result?.outcome === 'succeeded') {
           const added = result.counts?.created ?? 0
-          notify(added > 0 ? `Canvas synced. ${added} new ${added === 1 ? 'deadline' : 'deadlines'}.` : 'Canvas is up to date.')
+          notify(
+            added > 0
+              ? `${spec.title} synced. ${added} new ${spec.unit[added === 1 ? 0 : 1]}.`
+              : `${spec.title} is up to date.`,
+          )
         }
         await onChanged()
       }
@@ -130,8 +191,8 @@ function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; on
   return (
     <div className="conn-card card">
       <CardHead
-        title="Canvas"
-        detail={`${connection.label}  ·  ${connection.method === 'feed' ? 'Calendar feed link' : 'Access token'}`}
+        spec={spec}
+        detail={`${connection.label}  ·  ${connection.method === 'token' ? 'Access token' : 'Calendar feed link'}`}
         state={connection.state}
       />
 
@@ -147,16 +208,20 @@ function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; on
           : 'Not synced yet.'}
       </p>
 
-      {courses.length > 0 && (
+      {calendars.length > 0 && (
         <fieldset className="conn-courses">
-          <legend className="overline">Courses to show</legend>
-          {courses.map((course) => (
-            <label key={course.id}>
-              <input type="checkbox" checked={course.visible} onChange={(e) => void toggle(course.id, e.target.checked)} />
-              {course.name}
+          <legend className="overline">{spec.legend}</legend>
+          {calendars.map((calendar) => (
+            <label key={calendar.id}>
+              <input
+                type="checkbox"
+                checked={calendar.visible}
+                onChange={(e) => void toggle(calendar.id, e.target.checked)}
+              />
+              {calendar.name}
             </label>
           ))}
-          <p className="hint">Hidden courses are left out of your calendar and skipped when syncing.</p>
+          <p className="hint">Hidden ones are left out of your calendar and skipped when syncing.</p>
         </fieldset>
       )}
 
@@ -169,7 +234,7 @@ function CanvasCard({ connection, onChanged }: { connection?: ConnectionView; on
       <div className="item-actions conn-actions">
         {needsReconnect ? (
           <button type="button" className="btn btn--primary" onClick={() => setEditing(true)}>
-            Reconnect Canvas
+            Reconnect {spec.title}
           </button>
         ) : (
           <button type="button" className="btn btn--primary" onClick={() => void syncNow()} disabled={syncing}>
@@ -194,12 +259,12 @@ const STATE_LABEL = {
   error: 'Sync failed',
 } as const
 
-function CardHead({ title, detail, state }: { title: string; detail: string; state?: ConnectionView['state'] }) {
+function CardHead({ spec, detail, state }: { spec: CardSpec; detail: string; state?: ConnectionView['state'] }) {
   return (
-    <div className="conn-head" data-source="canvas">
-      <SourceMark source="canvas" />
+    <div className="conn-head" data-source={spec.provider}>
+      <SourceMark source={spec.provider} />
       <div className="conn-name">
-        <h3>{title}</h3>
+        <h3>{spec.title}</h3>
         <p className="item-meta">{detail}</p>
       </div>
       {state && (
@@ -211,18 +276,103 @@ function CardHead({ title, detail, state }: { title: string; detail: string; sta
   )
 }
 
-type Method = 'feed' | 'token'
+/** Posts a connect form. Returns the message for the form, or null when it worked. */
+async function submitConnect(
+  endpoint: string,
+  body: unknown,
+  title: string,
+  unit: [string, string],
+  onConnected: (message: string) => Promise<void>,
+): Promise<string | null> {
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await res.json().catch(() => ({}))
+    if (!res.ok) return result.message ?? `${title} didn’t connect. Try again.`
+    const created = result.sync?.counts?.created ?? 0
+    await onConnected(
+      result.sync?.outcome === 'succeeded'
+        ? `${title} connected. ${created} ${unit[created === 1 ? 0 : 1]} added to your calendar.`
+        : `${title} connected, but the first sync didn’t finish. ${result.sync?.message ?? ''}`.trim(),
+    )
+    return null
+  } catch {
+    return `${title} didn’t connect. Check your internet connection and try again.`
+  }
+}
 
-function CanvasConnectForm({
-  initialMethod,
+/**
+ * The connect form for a provider that shares a secret .ics link: the steps
+ * to find the link, one field, and the warning that the link is a secret.
+ */
+export function FeedConnectForm({
+  endpoint,
+  title,
+  unit,
+  steps,
+  fieldLabel,
+  placeholder,
   onCancel,
   onConnected,
-}: {
-  initialMethod: Method
-  onCancel?: () => void
-  onConnected: (message: string) => Promise<void>
+}: ConnectFormProps & {
+  endpoint: string
+  title: string
+  unit: [string, string]
+  steps: ReactNode
+  fieldLabel: string
+  placeholder: string
 }) {
-  const [method, setMethod] = useState<Method>(initialMethod)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const feedUrl = String(new FormData(e.currentTarget).get('feedUrl') ?? '')
+    setBusy(true)
+    setError(null)
+    setError(await submitConnect(endpoint, { feedUrl }, title, unit, onConnected))
+    setBusy(false)
+  }
+
+  return (
+    <form className="auth-form conn-form" onSubmit={submit} noValidate>
+      <ol className="conn-steps">{steps}</ol>
+      <label className="field">
+        {fieldLabel}
+        <input name="feedUrl" type="url" required autoComplete="off" spellCheck={false} placeholder={placeholder} />
+      </label>
+      <p className="hint">
+        Treat this link like a password: anyone with it can see your calendar. Atlas stores it encrypted.
+      </p>
+
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="item-actions conn-actions">
+        <button type="submit" className="btn btn--primary" disabled={busy}>
+          {busy ? 'Connecting… importing your events' : `Connect ${title}`}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn btn--text" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+type Method = 'feed' | 'token'
+
+/** Canvas is the one provider with two ways to connect (#190). */
+function CanvasConnectForm({ connection, onCancel, onConnected }: ConnectFormProps) {
+  const [method, setMethod] = useState<Method>(connection?.method === 'token' ? 'token' : 'feed')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -235,28 +385,8 @@ function CanvasConnectForm({
         : { method, schoolUrl: String(form.get('schoolUrl') ?? ''), token: String(form.get('token') ?? '') }
     setBusy(true)
     setError(null)
-    try {
-      const res = await fetch('/api/connect/canvas', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const result = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setError(result.message ?? 'Canvas didn’t connect. Try again.')
-        return
-      }
-      const created = result.sync?.counts?.created ?? 0
-      await onConnected(
-        result.sync?.outcome === 'succeeded'
-          ? `Canvas connected. ${created} ${created === 1 ? 'deadline' : 'deadlines'} added to your calendar.`
-          : `Canvas connected, but the first sync didn’t finish. ${result.sync?.message ?? ''}`.trim(),
-      )
-    } catch {
-      setError('Canvas didn’t connect. Check your internet connection and try again.')
-    } finally {
-      setBusy(false)
-    }
+    setError(await submitConnect('/api/connect/canvas', body, 'Canvas', ['deadline', 'deadlines'], onConnected))
+    setBusy(false)
   }
 
   return (

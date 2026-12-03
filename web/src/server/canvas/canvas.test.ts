@@ -4,7 +4,7 @@ import { FEED_REJECTED, TOKEN_REJECTED, fetchAssignments, fetchCourses, fetchFee
 import { createCanvasAdapter } from './adapter'
 import { FeedFormatError, parseCanvasFeed } from './feed'
 import { FEED, FEED_URL, SCHOOL, fakeCanvas, json, text } from './fixtures'
-import { NetworkError, UnsafeAddressError, checkAddress, httpsGet, isPublicAddress } from './http'
+import { NetworkError, UnsafeAddressError, checkAddress, httpsGet, isPublicAddress } from '../ical/http'
 
 const window = { from: new Date('2026-09-01T00:00:00Z'), to: new Date('2027-05-01T00:00:00Z') }
 const cs321: RemoteCalendar = { externalId: 'course_321', name: 'CS 321', kind: 'course' }

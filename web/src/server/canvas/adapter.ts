@@ -5,7 +5,7 @@ import type { ProviderAdapter } from '../sync/types'
 import { ReauthRequiredError } from '../sync/types'
 import { fetchAssignments, fetchCourses, fetchFeed } from './api'
 import type { ParsedFeed } from './feed'
-import { httpsGet, type HttpGet } from './http'
+import { httpsGet, type HttpGet } from '../ical/http'
 
 /** A sync asks for the course list, then each course: download the feed once for all of them. */
 const FEED_REUSE_MS = 60_000

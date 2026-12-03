@@ -5,7 +5,7 @@
 
 import { ProviderUnavailableError, ReauthRequiredError, type RemoteCalendar, type RemoteEvent, type SyncWindow } from '../sync/types'
 import { FeedFormatError, parseCanvasFeed, type ParsedFeed } from './feed'
-import { NetworkError, UnsafeAddressError, type HttpGet, type HttpResponse } from './http'
+import { NetworkError, UnsafeAddressError, type HttpGet, type HttpResponse } from '../ical/http'
 
 const UNREACHABLE = 'Your school’s Canvas isn’t answering right now. Your saved assignments are still showing.'
 const MAX_PAGES = 50

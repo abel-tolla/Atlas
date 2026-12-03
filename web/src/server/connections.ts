@@ -21,7 +21,7 @@ export interface ConnectionView {
   calendars: { id: string; name: string; kind: string; visible: boolean }[]
 }
 
-const METHOD = { canvas_feed: 'feed', canvas_token: 'token', oauth: 'oauth' } as const
+const METHOD = { canvas_feed: 'feed', ical: 'feed', canvas_token: 'token', oauth: 'oauth' } as const
 
 export async function listConnections(db: Database, userId: string): Promise<ConnectionView[]> {
   const accounts = await db

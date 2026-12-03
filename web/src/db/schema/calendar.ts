@@ -32,7 +32,8 @@ export const provider = pgEnum('provider', ['microsoft', 'canvas', 'google', 'ap
 /** Where an event came from. Atlas events are made inside Atlas. */
 export const eventSource = pgEnum('event_source', ['google', 'microsoft', 'canvas', 'apple', 'atlas'])
 
-export const authType = pgEnum('auth_type', ['oauth', 'canvas_token', 'canvas_feed'])
+/** ical: connected with a secret .ics link (Google, Outlook). */
+export const authType = pgEnum('auth_type', ['oauth', 'canvas_token', 'canvas_feed', 'ical'])
 
 /** needs_reconnect: the token was rejected, so the user must connect again. */
 export const accountStatus = pgEnum('account_status', ['active', 'needs_reconnect', 'error'])
