@@ -72,6 +72,33 @@ export const FEED = [
   '',
 ].join('\r\n')
 
+/**
+ * A single course's feed (/feeds/calendars/course_*.ics): SUMMARY has no
+ * [Course] suffix. Pass a name for X-WR-CALNAME, or none to leave it out.
+ */
+export function courseFeed(name?: string) {
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Instructure//Canvas//EN',
+    ...(name ? [`X-WR-CALNAME:${name}`] : []),
+    'BEGIN:VEVENT',
+    'UID:event-assignment-8001',
+    'SUMMARY:Essay 1',
+    'DTSTART:20261114T045900Z',
+    'URL:https://canvas.example.edu/courses/777/assignments/8001',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:event-assignment-8002',
+    'SUMMARY:Essay 2',
+    'DTSTART;VALUE=DATE:20261120',
+    'URL:https://canvas.example.edu/courses/777/assignments/8002',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+}
+
 export const json = (status: number, body: unknown, headers: HttpResponse['headers'] = {}): HttpResponse => ({
   status,
   headers: { 'content-type': 'application/json', ...headers },
